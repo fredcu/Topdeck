@@ -368,7 +368,7 @@ private struct MetricTile: View {
 }
 
 /// An 8 point bar of parts of the whole, each lighter than the one before, on the control colour.
-private struct MetricBar: View {
+struct MetricBar: View {
     let parts: [(fraction: Double, strength: Double)]
     let tint: Color
 

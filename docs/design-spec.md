@@ -264,6 +264,10 @@ secondary), its watts with one decimal (Rounded 26 semibold, "W" 14) and a detai
 adapter's rating, "42%, 1:10 to full" for the battery, whose figure has its sign and turns signal when the adapter falls
 short. The three figures always add up. Under it the battery's watts over the last minute (12.9 V, 2.03 A at the right),
 over a dashed zero: above it charges, below it drains. At 620×340 the figures are 20 and the details are left out.
+Left of the curve, sharing its row, what the Mac's share goes to, once the readings are confirmed on a real Mac (off
+until then, see the plan): "Mac" with its watts, an 8 point bar in yellow at 100, 55 and 30%, and under it Chip, Display
+and Other, each a dot, its name (11.5 tertiary) and its watts (Rounded 17, 15 at 620×340). A part the Mac doesn't measure
+is counted in Other; with neither, or with parts that can't be right, the curve has the row to itself.
 Changes ease over 0.3 seconds, or not at all with Reduce Motion; nothing flows. VoiceOver reads the diagram as one
 sentence for each part. When the figures go while it is open it says "Unavailable".
 

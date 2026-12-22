@@ -77,6 +77,18 @@ struct SMCTests {
         #expect(try #require(SMCReader(open: { smc })).batteryPack() == nil, "no current, no power")
     }
 
+    @Test func theBacklightIsTheFirstKeyThatSaysMoreThanNothing() throws {
+        let smc = FakeSMC()
+        let reader = try #require(SMCReader(open: { smc }))
+        #expect(reader.displayPower() == nil && reader.chipPower() == nil)
+        smc.values["PDBR"] = ("flt ", [0, 0, 0, 0])
+        smc.values["PBLR"] = ("flt ", [0x00, 0x00, 0xC0, 0x40])
+        smc.values["PSVR"] = ("flt ", [0x00, 0x00, 0x90, 0x41])
+        let other = try #require(SMCReader(open: { smc }))
+        #expect(other.displayPower() == 6 && other.chipPower() == 18)
+        #expect(reader.displayPower() == nil, "a key the Mac doesn't have is not asked for twice")
+    }
+
     @Test func aKeyThatFailedOnceIsAskedForAgainAndAMissingOneIsNot() throws {
         let smc = FakeSMC()
         let reader = try #require(SMCReader(open: { smc }))

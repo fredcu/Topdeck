@@ -76,6 +76,15 @@ enum MacFormat {
         return String(format: "%.1f V, ", pack.volts) + sign + String(format: "%.2f A", abs(pack.amps))
     }
 
+    /// The Mac's parts by name, in the order they are drawn, each lighter than the one before.
+    static func parts(_ breakdown: PowerBreakdown) -> [(name: String, watts: Double, strength: Double)] {
+        var parts: [(name: String, watts: Double, strength: Double)] = []
+        if let chip = breakdown.chip { parts.append(("Chip", chip, 1)) }
+        if let display = breakdown.display { parts.append(("Display", display, 0.55)) }
+        parts.append(("Other", breakdown.other, 0.3))
+        return parts
+    }
+
     /// The whole diagram in words: "Adapter 61.4 watts. Mac 35.2 watts. Battery charging at 26.2 watts, 42 percent."
     static func spokenFlow(_ flow: PowerFlow, percent: Int?) -> String {
         var parts: [String] = []

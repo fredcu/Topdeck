@@ -3,8 +3,8 @@ import SwiftUI
 import TopdeckSurface
 
 /// The Mac page's Power screen, which its Battery card opens: how the adapter's power is split between the Mac
-/// and the battery, or what the battery gives, as a diagram; and under it the battery's power over the last
-/// minute.
+/// and the battery, or what the battery gives, as a diagram; and under it what the Mac's share goes to, where that
+/// is known, and the battery's power over the last minute.
 public struct PowerScreen: View {
     let performance: PerformanceFeature
 
@@ -23,13 +23,59 @@ public struct PowerScreen: View {
                         .padding(Deck.Metric.cardPadding)
                         .modifier(PowerCard())
                         .frame(height: max((space.size.height - Deck.Metric.gap) * 0.58, 0))
-                    curve(snapshot)
+                    HStack(spacing: Deck.Metric.gap) {
+                        if let breakdown = snapshot.breakdown, let mac = flow.mac {
+                            parts(breakdown, mac: mac, compact: compact)
+                        }
+                        curve(snapshot)
+                    }
                 }
             }
             .monospacedDigit()
         } else {
             DeckEmptyLine("Unavailable")
         }
+    }
+
+    private func parts(_ breakdown: PowerBreakdown, mac: Double, compact: Bool) -> some View {
+        let parts = MacFormat.parts(breakdown)
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 6) {
+                Text("Mac").font(.system(size: 12, weight: .semibold)).foregroundStyle(Deck.secondary)
+                Spacer(minLength: 0)
+                Text("\(MacFormat.tenths(mac)) W").font(.system(size: 12)).foregroundStyle(Deck.tertiary)
+            }
+            Spacer(minLength: 4)
+            MetricBar(
+                parts: parts.map { (fraction: $0.watts / max(mac, 0.1), strength: $0.strength) },
+                tint: Deck.Tint.yellow)
+            HStack(spacing: 6) {
+                ForEach(parts, id: \.name) { part in
+                    VStack(alignment: .leading, spacing: compact ? 1 : 3) {
+                        HStack(spacing: 5) {
+                            Circle().fill(Deck.Tint.yellow.opacity(part.strength)).frame(width: 7, height: 7)
+                            Text(part.name).font(.system(size: 11.5)).foregroundStyle(Deck.tertiary)
+                        }
+                        HStack(alignment: .firstTextBaseline, spacing: 2) {
+                            Text(MacFormat.tenths(part.watts))
+                                .font(.system(size: compact ? 15 : 17, weight: .semibold, design: .rounded))
+                            Text("W").font(.system(size: 12, weight: .semibold)).foregroundStyle(Deck.secondary)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+            .minimumScaleFactor(0.7)
+            .padding(.top, compact ? 6 : 10)
+            Spacer(minLength: 0)
+        }
+        .lineLimit(1)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 11)
+        .modifier(PowerCard())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Mac")
+        .accessibilityValue(parts.map { "\($0.name) \(MacFormat.tenths($0.watts)) watts" }.joined(separator: ", "))
     }
 
     private func curve(_ snapshot: PerformanceFeature.Snapshot) -> some View {

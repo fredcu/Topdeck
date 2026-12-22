@@ -210,3 +210,44 @@ struct PowerScreenTests {
         #expect(history.power.values == [-12, 25])
     }
 }
+
+/// What the Mac's share goes to.
+struct PowerBreakdownTests {
+    @Test func thePartsAddUpToTheMac() throws {
+        let parts = try #require(PowerBreakdown(mac: 35.2, chip: 18.42, display: 6.07))
+        #expect(parts.chip == 18.4 && parts.display == 6.1 && parts.other == 10.7)
+    }
+
+    @Test func aPartThatIsNotMeasuredIsInOther() throws {
+        let chip = try #require(PowerBreakdown(mac: 20, chip: 12, display: nil))
+        #expect(chip.display == nil && chip.other == 8)
+        let dead = try #require(PowerBreakdown(mac: 20, chip: 0, display: 5))
+        #expect(dead.chip == nil && dead.other == 15, "a sensor that reads nothing")
+        #expect(PowerBreakdown(mac: 20, chip: nil, display: 0) == nil)
+        #expect(PowerBreakdown(mac: 0, chip: 5, display: 5) == nil)
+        #expect(MacFormat.parts(chip).map(\.name) == ["Chip", "Other"])
+        #expect(MacFormat.parts(dead).map(\.name) == ["Display", "Other"])
+    }
+
+    @Test func partsThatAreAMomentAheadGetWhatIsLeft() throws {
+        let parts = try #require(PowerBreakdown(mac: 10, chip: 9, display: 4))
+        #expect(parts.chip == 9 && parts.display == 1 && parts.other == 0)
+    }
+
+    @Test func thePartsAreAveragedOverAFewSeconds() {
+        var tracker = BreakdownTracker()
+        #expect(tracker.update(mac: 30, chip: 10, display: 2)?.chip == 10)
+        #expect(tracker.update(mac: 30, chip: 20, display: nil)?.chip == 15)
+        #expect(tracker.update(mac: 40, chip: nil, display: 4)?.display == 3, "a missed reading doesn't count as 0")
+        #expect(tracker.update(mac: nil, chip: 10, display: 2) == nil, "nothing to split")
+        for _ in 0..<BreakdownTracker.window { _ = tracker.update(mac: 30, chip: 12, display: 2) }
+        #expect(tracker.update(mac: 30, chip: 12, display: 2)?.other == 16)
+    }
+
+    @Test func partsThatCannotBeRightAreLeftOut() {
+        var tracker = BreakdownTracker()
+        #expect(tracker.update(mac: 10, chip: 300, display: 2) == nil, "not this Mac's chip")
+        var mute = BreakdownTracker()
+        #expect(mute.update(mac: 10, chip: 9000, display: nil) == nil)
+    }
+}

@@ -28,6 +28,12 @@ final class Sampler: SnapshotSource, @unchecked Sendable {
     private var last: Previous?
     private var spaceAge = 0
     private var power = PowerTracker()
+    private var parts = BreakdownTracker()
+    private let showsBreakdown: Bool
+
+    init(showsBreakdown: Bool = UserDefaults.standard.bool(forKey: PowerBreakdown.defaultsKey)) {
+        self.showsBreakdown = showsBreakdown
+    }
 
     func read() -> PerformanceFeature.Snapshot {
         if !isSetUp {
@@ -86,6 +92,9 @@ final class Sampler: SnapshotSource, @unchecked Sendable {
                 PowerReading(
                     isPluggedIn: battery.isPluggedIn, adapter: smc?.adapterPower(), battery: next.pack?.watts,
                     gauge: battery.gaugeWatts), at: now)
+        }
+        if showsBreakdown, next.battery != nil {
+            next.breakdown = parts.update(mac: next.power?.mac, chip: smc?.chipPower(), display: smc?.displayPower())
         }
         last = current
         snapshot = next

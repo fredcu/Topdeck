@@ -181,6 +181,10 @@ over the page that shows how the adapter's power is split; what the Mac itself u
 The Mac's own use is the adapter's power less the battery's, not the SMC's system total (`PSTR`), which other projects
 measured a second behind. No IOReport, so CPU and GPU are not told apart, and no per-app watts.
 
+The split by chip (`PSVR`), display backlight (`PBwo`, `PDBR` or `PBLR`) and the rest is built but off until those keys
+are confirmed on a real Mac: `defaults write net.icuai.topdeck powerBreakdown -bool YES` turns it on there. Once they
+are, drop the switch.
+
 Needs a real Mac: that the keys exist and change about once a second, the figures after the cable goes in and out,
 an adapter that is too small, and waking with the notch pinned open.
 

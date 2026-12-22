@@ -23,7 +23,7 @@ struct MacSnapshotTests {
     /// to begin with; nil is a Mac that doesn't say.
     private func sample(
         battery: Bool = true, hot: Bool = false, sensors: Bool = true, gpuSensor: Bool = true,
-        power: PowerFlow? = PowerFlow(isPluggedIn: false, adapter: 0, battery: -12.3)
+        power: PowerFlow? = PowerFlow(isPluggedIn: false, adapter: 0, battery: -12.3), parts: Bool = false
     ) -> PerformanceFeature {
         func reading(_ step: Int) -> PerformanceFeature.Snapshot {
             var snapshot = PerformanceFeature.Snapshot()
@@ -70,6 +70,9 @@ struct MacSnapshotTests {
                 snapshot.battery = report
                 report.adapterWatts = report.isPluggedIn ? 96 : nil
                 snapshot.power = power
+                if parts, let mac = power?.mac {
+                    snapshot.breakdown = PowerBreakdown(mac: mac, chip: mac * 0.52, display: mac * 0.17)
+                }
                 snapshot.pack = BatteryPack(millivolts: 12_900, milliamps: (power?.battery ?? 0) / 12.9 * 1000)
             }
             let apps: [(String, Double, Double)] = [
@@ -176,6 +179,15 @@ struct MacSnapshotTests {
             try render(screen, name: "Power-Mac-\(name)", detail: nil)
             try render(screen, name: "Power-\(name)", detail: .performance)
         }
+    }
+
+    @Test func thePowerScreenTellsTheMacsPartsApartWhenTheyAreKnown() throws {
+        let performance = sample(power: PowerFlow(isPluggedIn: true, adapter: 61.4, battery: 26.2), parts: true)
+        #expect(performance.snapshot.breakdown?.chip == 18.3)
+        let screen = MacScreen(
+            performance: performance, mixer: mixer(), monitors: nil, admin: nil, enabled: Set(FeatureID.allCases),
+            detail: { _ in AnyView(PowerScreen(performance: performance)) })
+        try render(screen, name: "Power-parts", detail: .performance)
     }
 
     @Test func theSystemRowPutsWhatNeedsALookBeforeTheBusiestProcess() {
