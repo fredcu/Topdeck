@@ -298,7 +298,8 @@ private struct MetricTile: View {
 
     var body: some View {
         let shown = compact && hidesDetail ? "" : detail
-        let spoken = [name, detail, "\(value) \(unit)", aside?.spoken ?? "", caption].filter { !$0.isEmpty }.joined(separator: ", ")
+        let spoken = [name, detail, "\(value) \(unit)", aside?.spoken ?? "", caption]
+            .filter { !$0.isEmpty }.joined(separator: ", ")
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 // The detail gives way first where the tile is narrow.
