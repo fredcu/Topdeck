@@ -62,8 +62,31 @@ enum SMC {
         return bytes.reduce(0) { $0 << 8 | UInt32($1) }
     }
 
-    /// A key's value as a number: `flt ` (a Float32 in the machine's byte order) or `sp78` (a signed 8.8 fixed
-    /// point, big-endian). Any other type is ignored.
+    /// What a call came to.
+    enum Answer {
+        case data(KeyData)
+        /// The SMC says this Mac has no such key.
+        case missing
+        /// The call didn't go through, or the SMC refused it: it may well answer the next time.
+        case failed
+    }
+
+    /// The `result` of a request for a key this Mac does not have.
+    static let keyNotFound: UInt8 = 0x84
+
+    /// Reads a call's outcome: IOKit's status, then the SMC's own `result`.
+    static func answer(status: kern_return_t, data: KeyData) -> Answer {
+        guard status == KERN_SUCCESS else { return .failed }
+        switch data.result {
+        case 0: return .data(data)
+        case keyNotFound: return .missing
+        default: return .failed
+        }
+    }
+
+    /// A key's value as a number: `flt ` (a Float32 in the machine's byte order), `sp78` (a signed 8.8 fixed
+    /// point, big-endian), or `si16` and `ui16` (little-endian on Apple silicon, unlike `sp78`). Any other type
+    /// is ignored.
     static func decode(type: UInt32, size: UInt32, bytes: [UInt8]) -> Double? {
         guard bytes.count >= Int(size) else { return nil }
         switch (type, size) {
@@ -73,6 +96,10 @@ enum SMC {
             return value.isFinite ? Double(value) : nil
         case (code("sp78")!, 2):
             return Double(Int16(bitPattern: UInt16(bytes[0]) << 8 | UInt16(bytes[1]))) / 256
+        case (code("si16")!, 2):
+            return Double(Int16(bitPattern: UInt16(bytes[0]) | UInt16(bytes[1]) << 8))
+        case (code("ui16")!, 2):
+            return Double(UInt16(bytes[0]) | UInt16(bytes[1]) << 8)
         default:
             return nil
         }
@@ -92,6 +119,12 @@ enum SMC {
     /// The battery's sensor, for a Mac whose registry does not name one.
     static let batteryKey = "TB0T"
 
+    /// The power coming in from the adapter, in watts.
+    static let adapterPowerKey = "PDTR"
+    /// The battery pack's voltage in millivolts, and its current in milliamps, positive while it charges.
+    static let packVoltageKey = "B0AV"
+    static let packCurrentKey = "B0AC"
+
     /// The mean of the readings that can be a temperature, 1 to 150°: a sleeping sensor reads 0 and a broken one
     /// something absurd.
     static func average(_ degrees: [Double]) -> Double? {
@@ -100,17 +133,18 @@ enum SMC {
     }
 }
 
-/// Reads keys from the SMC (`AppleSMC`) through IOKit's `IOConnectCallStructMethod`: private, but needing no
-/// root and no entitlement outside the sandbox. Only reads; nothing is ever written. If the service can't be
-/// opened `init` returns nil, and the temperatures come from the sensors alone. Touched only from the
-/// Performance queue.
-final class SMCReader: @unchecked Sendable {
+/// Something that answers the SMC's requests. The reader takes it as a parameter so its recovery can be tested.
+protocol SMCConnection: AnyObject {
+    func call(_ request: SMC.KeyData) -> SMC.Answer
+}
+
+/// The SMC's user client (`AppleSMC`), through IOKit's `IOConnectCallStructMethod`: private, but needing no root
+/// and no entitlement outside the sandbox.
+final class SMCUserClient: SMCConnection {
     /// The user client's one method.
     private static let selector: UInt32 = 2
 
     private let connection: io_connect_t
-    /// Each key's size and type, asked once; a size of 0 is a key this Mac does not have.
-    private var infos: [UInt32: SMC.KeyData.KeyInfo] = [:]
 
     init?() {
         let service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("AppleSMC"))
@@ -123,23 +157,58 @@ final class SMCReader: @unchecked Sendable {
 
     deinit { IOServiceClose(connection) }
 
+    func call(_ request: SMC.KeyData) -> SMC.Answer {
+        var request = request
+        var answer = SMC.KeyData()
+        var size = MemoryLayout<SMC.KeyData>.stride
+        let status = IOConnectCallStructMethod(
+            connection, Self.selector, &request, MemoryLayout<SMC.KeyData>.stride, &answer, &size)
+        return SMC.answer(status: status, data: answer)
+    }
+}
+
+/// Reads keys from the SMC. Only reads; nothing is ever written. If the service can't be opened `init` returns
+/// nil, and the temperatures come from the sensors alone. Touched only from the Performance queue.
+final class SMCReader: @unchecked Sendable {
+    /// Rounds in a row without a single answer before the connection is opened again.
+    static let patience = 3
+
+    private let open: () -> (any SMCConnection)?
+    private var connection: any SMCConnection
+    /// Each key's size and type, asked once; a size of 0 is a key this Mac does not have.
+    private var infos: [UInt32: SMC.KeyData.KeyInfo] = [:]
+    /// Whether this round's calls were answered, and whether any failed.
+    private var answered = false
+    private var failed = false
+    private var silentRounds = 0
+
+    init?(open: @escaping () -> (any SMCConnection)? = { SMCUserClient() }) {
+        guard let connection = open() else { return nil }
+        self.open = open
+        self.connection = connection
+    }
+
+    /// Starts a round of reads, once a second. After a few rounds that got no answer at all, as can happen when
+    /// the Mac wakes, it opens a new connection.
+    func startRound() {
+        silentRounds = failed && !answered ? silentRounds + 1 : 0
+        (answered, failed) = (false, false)
+        guard silentRounds >= Self.patience else { return }
+        silentRounds = 0
+        guard let fresh = open() else { return }
+        connection = fresh
+        infos = [:]
+    }
+
     /// A key's number, nil when this Mac has no such key or its type is not one that is read.
     func read(_ name: String) -> Double? {
-        guard let key = SMC.code(name) else { return nil }
-        var info = infos[key]
-        if info == nil {
-            var request = SMC.KeyData()
-            request.key = key
-            request.command = SMC.readKeyInfo
-            info = call(request)?.keyInfo ?? SMC.KeyData.KeyInfo()
-            infos[key] = info
-        }
-        guard let info, info.dataSize > 0, info.dataSize <= 32 else { return nil }
+        guard let key = SMC.code(name), let info = keyInfo(key) else { return nil }
+        guard info.dataSize > 0, info.dataSize <= 32 else { return nil }
         var request = SMC.KeyData()
         request.key = key
         request.keyInfo.dataSize = info.dataSize
         request.command = SMC.readBytes
-        guard let answer = call(request) else { return nil }
+        guard case .data(let answer) = call(request) else { return nil }
         let bytes = withUnsafeBytes(of: answer.bytes) { Array($0) }
         return SMC.decode(type: info.dataType, size: info.dataSize, bytes: bytes)
     }
@@ -149,12 +218,32 @@ final class SMCReader: @unchecked Sendable {
 
     func batteryTemperature() -> Double? { SMC.average(read(SMC.batteryKey).map { [$0] } ?? []) }
 
-    private func call(_ request: SMC.KeyData) -> SMC.KeyData? {
-        var request = request
-        var answer = SMC.KeyData()
-        var size = MemoryLayout<SMC.KeyData>.stride
-        let status = IOConnectCallStructMethod(
-            connection, Self.selector, &request, MemoryLayout<SMC.KeyData>.stride, &answer, &size)
-        return status == KERN_SUCCESS && answer.result == 0 ? answer : nil
+    /// Watts coming in from the adapter.
+    func adapterPower() -> Double? { read(SMC.adapterPowerKey) }
+
+    /// Watts into the battery, negative while it drains.
+    func batteryPower() -> Double? {
+        PowerReading.watts(millivolts: read(SMC.packVoltageKey), milliamps: read(SMC.packCurrentKey))
+    }
+
+    /// The key's size and type. That the Mac has no such key is remembered; a call that failed is not, so the key
+    /// is asked for again.
+    private func keyInfo(_ key: UInt32) -> SMC.KeyData.KeyInfo? {
+        if let known = infos[key] { return known }
+        var request = SMC.KeyData()
+        request.key = key
+        request.command = SMC.readKeyInfo
+        switch call(request) {
+        case .data(let answer): infos[key] = answer.keyInfo
+        case .missing: infos[key] = SMC.KeyData.KeyInfo()
+        case .failed: return nil
+        }
+        return infos[key]
+    }
+
+    private func call(_ request: SMC.KeyData) -> SMC.Answer {
+        let answer = connection.call(request)
+        if case .failed = answer { failed = true } else { answered = true }
+        return answer
     }
 }

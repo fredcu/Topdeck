@@ -154,6 +154,7 @@ A few readings have no public API. Each is looked up at run time and fails soft,
 removes one turns that reading off instead of crashing:
 
 - Temperatures: the `IOHIDEventSystemClient` sensors, and the SMC (`AppleSMC`, read-only) for the GPU.
+- Power: the adapter's and the battery's watts, from the SMC (read-only).
 - External monitor brightness and volume over DDC (`IOAVService`).
 - Grouping helper processes under their app for per-app volume.
 

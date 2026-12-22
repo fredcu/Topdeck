@@ -111,13 +111,20 @@ public struct PerformanceView: View {
             MetricTile(
                 name: "Battery", detail: battery.health.map { "Health \($0)%" } ?? "", value: "\(battery.percent)",
                 unit: "%", visual: .bar([(Double(battery.percent) / 100, 1)], tint: Deck.Accent.mac),
-                caption: MacFormat.battery(battery), compact: compact, hidesDetail: true)
+                caption: MacFormat.battery(battery), aside: watts(snapshot.power), compact: compact, hidesDetail: true)
         } else {
             // A Mac without a battery: how long it has been on.
             MetricTile(
                 name: "Uptime", detail: "", value: MacFormat.uptime(ProcessInfo.processInfo.systemUptime), unit: "",
                 visual: .none, caption: "", compact: compact)
         }
+    }
+
+    /// The battery's power beside its charge: green while it charges, and in signal once the adapter can't keep up.
+    private func watts(_ flow: PowerFlow?) -> MetricTile.Aside? {
+        guard let flow, let text = MacFormat.watts(flow), let spoken = MacFormat.spokenWatts(flow) else { return nil }
+        let color = flow.fallsShort ? Deck.signal : flow.state == .charging ? Deck.Accent.mac : Deck.text
+        return MetricTile.Aside(text: text, spoken: spoken, color: color)
     }
 }
 
@@ -252,6 +259,13 @@ private struct MetricTile: View {
         case none
     }
 
+    /// A second figure at the right of the value.
+    struct Aside {
+        let text: String
+        let spoken: String
+        let color: Color
+    }
+
     let name: String
     let detail: String
     let value: String
@@ -259,13 +273,14 @@ private struct MetricTile: View {
     let visual: Visual
     let caption: String
     var tone: DeckTone?
+    var aside: Aside?
     /// The smallest deck: no caption line (and for the battery no detail); they stay in the tooltip.
     let compact: Bool
     var hidesDetail = false
 
     var body: some View {
         let shown = compact && hidesDetail ? "" : detail
-        let spoken = [name, detail, "\(value) \(unit)", caption].filter { !$0.isEmpty }.joined(separator: ", ")
+        let spoken = [name, detail, "\(value) \(unit)", aside?.spoken ?? "", caption].filter { !$0.isEmpty }.joined(separator: ", ")
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 // The detail gives way first where the tile is narrow.
@@ -281,6 +296,10 @@ private struct MetricTile: View {
                 if let tone {
                     Spacer(minLength: 0)
                     DeckDot(tone)
+                }
+                if let aside {
+                    Spacer(minLength: 4)
+                    Text(aside.text).font(.system(size: 14, weight: .semibold)).foregroundStyle(aside.color)
                 }
             }
             .lineLimit(1)

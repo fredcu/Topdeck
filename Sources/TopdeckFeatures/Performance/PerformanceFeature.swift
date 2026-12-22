@@ -29,6 +29,8 @@ public final class PerformanceFeature: NotchFeature {
         var topMemory: [ProcessUsage] = []
         var temperatures: Temperatures?
         var battery: BatteryReport?
+        /// Where the power goes; nil on a Mac without a battery, or while it isn't known.
+        var power: PowerFlow?
         var loadAverage: Double?
         var chipName: String?
         var thermal = ThermalLevel.normal

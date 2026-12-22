@@ -46,6 +46,29 @@ enum MacFormat {
         return report.minutesToEmpty.map { "\(clock(minutes: $0)) left" } ?? ""
     }
 
+    /// The battery card's power, "+26 W" while it charges and "−12 W" while it drains, with a decimal under ten
+    /// watts; nil when it rests or isn't known.
+    static func watts(_ flow: PowerFlow?) -> String? {
+        guard let flow, flow.battery != 0 else { return nil }
+        return "\(flow.battery > 0 ? "+" : "−")\(watts(flow.battery)) W"
+    }
+
+    /// The same in words, for VoiceOver and the tooltip.
+    static func spokenWatts(_ flow: PowerFlow?) -> String? {
+        guard let flow, flow.battery != 0 else { return nil }
+        let watts = "\(watts(flow.battery)) watts"
+        switch flow.state {
+        case .charging: return "charging at \(watts)"
+        case .assisting where flow.fallsShort: return "the adapter falls short, draining at \(watts)"
+        default: return "draining at \(watts)"
+        }
+    }
+
+    private static func watts(_ value: Double) -> String {
+        let size = abs(value)
+        return String(format: size < 9.95 ? "%.1f" : "%.0f", size)
+    }
+
     /// "R 81  W 1014 KB/s": the disk's reads and writes in KB/s, below a hundred MB/s.
     static func disk(read: Double?, written: Double?) -> String {
         guard let read, let written else { return "" }

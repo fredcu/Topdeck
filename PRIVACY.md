@@ -88,7 +88,7 @@ Topdeck is local-first.
   runs, Topdeck keeps the display from sleeping. Recordings don't go in the
   Clipboard history.
 - The Mac page reads the Mac's own counters (CPU, GPU, memory, disk and
-  network totals, the busiest processes' names, temperatures, battery) and
+  network totals, the busiest processes' names, temperatures, battery, power) and
   keeps the last minute in memory only while the page is on screen. It stores
   and sends nothing. Its brightness slider talks to external monitors over DDC, or dims their picture.
 - The bars beside the camera while music plays move to a made-up pattern, not

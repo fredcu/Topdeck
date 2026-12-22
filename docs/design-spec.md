@@ -235,7 +235,10 @@ semibold, its unit 14), a chart or a bar and one caption (11.5 tertiary), no ico
 last minute, Load. GPU: the chip, the last minute, "Idle" when it is. Wi-Fi or Ethernet: the last minute,
 "↓ x  ↑ y". Memory: its size, a bar in app, wired and compressed, "N GB used". Storage: its size, free space,
 a bar of what is used, read and write speed. Battery: Health, the charge, a bar, the time left ("3:42 left"),
-or the time to full, or the state. A Mac without a battery shows its uptime in the last tile. At 620×340 the
+or the time to full, or the state. At the right of the charge, its power (Semibold 14): "+26 W" in the accent while it
+charges, "−12 W" in the text colour while it drains, with a decimal under ten watts, and in signal once it has drained
+for ten seconds with the adapter in, which means the adapter is too small. At rest, or when the Mac doesn't say, there
+is no figure and no "–". A Mac without a battery shows its uptime in the last tile. At 620×340 the
 captions and the battery's detail are left out (they stay in the tooltip and for VoiceOver). Right, 192
 wide (176 at the smallest size): one card of the output volume (a click on its icon mutes) and the brightness
 of the external monitors that answer over DDC, or that are dimmed in software when they don't (hidden when none

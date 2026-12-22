@@ -19,9 +19,11 @@ struct MacSnapshotTests {
         left: CGRect(x: 0, y: 950, width: 662, height: 32), right: CGRect(x: 850, y: 950, width: 662, height: 32))
 
     /// A reading like the board's: a quiet Mac with a battery, and a minute of history that moves a little.
-    /// `hot` is a Mac that is slowing down; `sensors` false one that reports no temperatures.
+    /// `hot` is a Mac that is slowing down; `sensors` false one that reports no temperatures. `power` is on battery
+    /// to begin with; nil is a Mac that doesn't say.
     private func sample(
-        battery: Bool = true, hot: Bool = false, sensors: Bool = true, gpuSensor: Bool = true
+        battery: Bool = true, hot: Bool = false, sensors: Bool = true, gpuSensor: Bool = true,
+        power: PowerFlow? = PowerFlow(isPluggedIn: false, adapter: 0, battery: -12.3)
     ) -> PerformanceFeature {
         func reading(_ step: Int) -> PerformanceFeature.Snapshot {
             var snapshot = PerformanceFeature.Snapshot()
@@ -61,8 +63,12 @@ struct MacSnapshotTests {
                 report.percent = 80
                 report.designCapacity = 6000
                 report.currentCapacity = 6000
-                report.minutesToEmpty = 222
+                report.isPluggedIn = power?.isPluggedIn ?? false
+                report.isCharging = power?.state == .charging
+                report.minutesToEmpty = report.isPluggedIn ? nil : 222
+                report.minutesToFull = report.isCharging ? 70 : nil
                 snapshot.battery = report
+                snapshot.power = power
             }
             let apps: [(String, Double, Double)] = [
                 ("Xcode", 48.2, 3.1e9), ("Safari", 12.6, 1.4e9), ("WindowServer", 9.8, 0.612e9),
@@ -149,6 +155,23 @@ struct MacSnapshotTests {
             performance: performance, mixer: mixer(), monitors: nil, admin: nil, enabled: Set(FeatureID.allCases),
             detail: { _ in AnyView(EmptyView()) })
         try render(screen, name: "R3c-Mac-nogpu", detail: nil)
+    }
+
+    @Test func theBatteryCardShowsItsPowerWhileItMoves() throws {
+        var short = try #require(PowerFlow(isPluggedIn: true, adapter: 87.8, battery: -16.9))
+        short.fallsShort = true
+        let flows: [(String, PowerFlow?)] = [
+            ("charging", PowerFlow(isPluggedIn: true, adapter: 61.4, battery: 26.2)),
+            ("idle", PowerFlow(isPluggedIn: true, adapter: 19, battery: 0)), ("short", short), ("unknown", nil),
+        ]
+        for (name, flow) in flows {
+            let performance = sample(power: flow)
+            #expect(performance.snapshot.power == flow)
+            let screen = MacScreen(
+                performance: performance, mixer: mixer(), monitors: nil, admin: nil,
+                enabled: Set(FeatureID.allCases), detail: { _ in AnyView(EmptyView()) })
+            try render(screen, name: "Power-Mac-\(name)", detail: nil)
+        }
     }
 
     @Test func theSystemRowPutsWhatNeedsALookBeforeTheBusiestProcess() {

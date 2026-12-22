@@ -170,6 +170,20 @@ none (the battery; the CPU has no reliable cross-generation key list, so none). 
 summary (what failed, what has updates, else the busiest process), and the System screen opens on the process table
 (Processes, Services, Homebrew); it exists whenever Performance or System Admin is on.
 
+## Power
+
+Fred approved reading power through the same read-only SMC call (2026-12-23): the adapter's watts (`PDTR`), the
+battery's voltage and current (`B0AV`, `B0AC`), and later the chip's and the display backlight's. Nothing is written, and
+charging is not controlled. Without the keys the battery's figure comes from its registry entry, which is up to a minute
+old, and with neither the page shows no watts. Three stages: the watts on the Mac page's Battery card; a Power screen
+over the page that shows how the adapter's power is split; what the Mac itself uses, by chip, display and the rest.
+
+The Mac's own use is the adapter's power less the battery's, not the SMC's system total (`PSTR`), which other projects
+measured a second behind. No IOReport, so CPU and GPU are not told apart, and no per-app watts.
+
+Needs a real Mac: that the keys exist and change about once a second, the figures after the cable goes in and out,
+an adapter that is too small, and waking with the notch pinned open.
+
 Batch 4 of round 3 (`round3-record`) adds window and screen recording and the video editor (`Editor3`), adapted from Snapzy
 (BSD-3-Clause, commit `77d3d3feb7f4`; the clone is deleted when the batch is done). Recording is ScreenCaptureKit into
 `AVAssetWriter`: H.264 MP4 at the display's scale and 60 fps, written in fragments so a recording cut short still plays,

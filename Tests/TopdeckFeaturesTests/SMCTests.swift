@@ -39,6 +39,93 @@ struct SMCTests {
         #expect(SMC.decode(type: fixed, size: 2, bytes: [0xFF, 0x00]) == -1)
     }
 
+    /// The pack's voltage as a Mac's SMC gave it while the registry said 13228 mV (dylansantwani/powerflow at
+    /// 83af44c, MIT): the integers are little-endian, unlike the fixed point.
+    @Test func theBatterysIntegersAreLittleEndianAndItsCurrentIsSigned() {
+        let (signed, unsigned) = (SMC.code("si16")!, SMC.code("ui16")!)
+        #expect(SMC.decode(type: unsigned, size: 2, bytes: [0xAB, 0x33]) == 13_227)
+        #expect(SMC.decode(type: unsigned, size: 2, bytes: [0xFF, 0xFF]) == 65_535)
+        #expect(SMC.decode(type: signed, size: 2, bytes: [0x24, 0xFA]) == -1500)
+        #expect(SMC.decode(type: signed, size: 2, bytes: [0xDC, 0x05]) == 1500)
+        #expect(SMC.decode(type: signed, size: 2, bytes: [0x24]) == nil, "short")
+    }
+
+    @Test func onlyTheSMCsOwnWordMeansAKeyIsMissing() {
+        func outcome(_ status: kern_return_t, _ result: UInt8) -> String {
+            var data = SMC.KeyData()
+            data.result = result
+            switch SMC.answer(status: status, data: data) {
+            case .data: return "data"
+            case .missing: return "missing"
+            case .failed: return "failed"
+            }
+        }
+        #expect(outcome(KERN_SUCCESS, 0) == "data")
+        #expect(outcome(KERN_SUCCESS, 0x84) == "missing")
+        #expect(outcome(KERN_SUCCESS, 0x89) == "failed" && outcome(KERN_FAILURE, 0) == "failed")
+    }
+
+    @Test func theBatterysPowerIsItsVoltageTimesItsSignedCurrent() throws {
+        let smc = FakeSMC()
+        let reader = try #require(SMCReader(open: { smc }))
+        reader.startRound()
+        let watts = try #require(reader.batteryPower())
+        #expect(abs(watts - -19.8405) < 0.0001)  // 13.227 V × -1.5 A
+        #expect(reader.adapterPower() == 35.5)
+        smc.values["B0AC"] = nil
+        #expect(try #require(SMCReader(open: { smc })).batteryPower() == nil, "no current, no power")
+    }
+
+    @Test func aKeyThatFailedOnceIsAskedForAgainAndAMissingOneIsNot() throws {
+        let smc = FakeSMC()
+        let reader = try #require(SMCReader(open: { smc }))
+        smc.isDown = true
+        #expect(reader.read("PDTR") == nil)
+        smc.isDown = false
+        #expect(reader.read("PDTR") == 35.5, "the failure was not taken for a missing key")
+        #expect(reader.read("Tg0U") == nil && reader.read("Tg0U") == nil)
+        #expect(smc.asked["Tg0U"] == 1)
+    }
+
+    @Test func aConnectionThatStopsAnsweringIsOpenedAgain() throws {
+        let (first, second) = (FakeSMC(), FakeSMC())
+        var opened = 0
+        let reader = try #require(
+            SMCReader(open: {
+                opened += 1
+                return opened == 1 ? first : second
+            }))
+        func round() -> Double? {
+            reader.startRound()
+            return reader.read("PDTR")
+        }
+        #expect(round() == 35.5)
+        first.isDown = true
+        for _ in 0..<SMCReader.patience { #expect(round() == nil) }
+        #expect(opened == 1, "a few rounds can fail")
+        #expect(round() == 35.5 && opened == 2)
+        #expect(round() == 35.5 && opened == 2, "it stays with the new one")
+    }
+
+    @Test func aRoundWithAnyAnswerKeepsTheConnection() throws {
+        let smc = FakeSMC()
+        var opened = 0
+        let reader = try #require(
+            SMCReader(open: {
+                opened += 1
+                return smc
+            }))
+        for _ in 0..<10 {
+            reader.startRound()
+            smc.isDown = true
+            #expect(reader.read("PDTR") == nil)
+            smc.isDown = false
+            #expect(reader.read("B0AV") == 13_227)
+        }
+        #expect(opened == 1)
+        #expect(SMCReader(open: { nil }) == nil, "no SMC, no reader")
+    }
+
     @Test func otherTypesAreIgnored() {
         #expect(SMC.decode(type: SMC.code("ui8 ")!, size: 1, bytes: [7]) == nil)
         #expect(SMC.decode(type: SMC.code("ch8*")!, size: 4, bytes: [1, 2, 3, 4]) == nil)
@@ -72,5 +159,32 @@ struct SMCTests {
         #expect(bare.gpu == nil && bare.battery == 33)
         bare.apply(smcGPU: 36, smcBattery: nil)
         #expect(bare.gpu == 36 && bare.battery == 33)
+    }
+}
+
+/// An SMC with the three power keys, that can stop answering.
+private final class FakeSMC: SMCConnection {
+    var values: [String: (type: String, bytes: [UInt8])] = [
+        "PDTR": ("flt ", [0x00, 0x00, 0x0E, 0x42]),
+        "B0AV": ("ui16", [0xAB, 0x33]),
+        "B0AC": ("si16", [0x24, 0xFA]),
+    ]
+    var isDown = false
+    /// How often each key's size and type were asked for.
+    private(set) var asked: [String: Int] = [:]
+
+    func call(_ request: SMC.KeyData) -> SMC.Answer {
+        guard !isDown else { return .failed }
+        let shifts: [UInt32] = [24, 16, 8, 0]
+        let name = String(decoding: shifts.map { UInt8(truncatingIfNeeded: request.key >> $0) }, as: UTF8.self)
+        if request.command == SMC.readKeyInfo { asked[name, default: 0] += 1 }
+        guard let value = values[name], let type = SMC.code(value.type) else { return .missing }
+        var answer = SMC.KeyData()
+        answer.keyInfo.dataSize = UInt32(value.bytes.count)
+        answer.keyInfo.dataType = type
+        if request.command == SMC.readBytes {
+            withUnsafeMutableBytes(of: &answer.bytes) { $0.copyBytes(from: value.bytes) }
+        }
+        return .data(answer)
     }
 }

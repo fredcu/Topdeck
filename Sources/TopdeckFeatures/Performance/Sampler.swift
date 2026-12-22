@@ -27,6 +27,7 @@ final class Sampler: SnapshotSource, @unchecked Sendable {
     /// The previous reading of each counter, and when.
     private var last: Previous?
     private var spaceAge = 0
+    private var power = PowerTracker()
 
     func read() -> PerformanceFeature.Snapshot {
         if !isSetUp {
@@ -36,6 +37,7 @@ final class Sampler: SnapshotSource, @unchecked Sendable {
             smc = SMCReader()
             snapshot.chipName = Probes.chipName()
         }
+        smc?.startRound()
         let now = Date.now
         let current = Previous(
             at: now, cores: Probes.coreTicks(), disk: Probes.diskTotals(), traffic: InterfaceCounters.read(),
@@ -78,6 +80,12 @@ final class Sampler: SnapshotSource, @unchecked Sendable {
             next.temperatures = temperatures.isEmpty ? nil : temperatures
         }
         next.battery = Probes.battery()
+        next.power = next.battery.flatMap { battery in
+            power.update(
+                PowerReading(
+                    isPluggedIn: battery.isPluggedIn, adapter: smc?.adapterPower(), battery: smc?.batteryPower(),
+                    gauge: battery.gaugeWatts), at: now)
+        }
         last = current
         snapshot = next
         return next

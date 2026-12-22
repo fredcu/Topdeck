@@ -134,6 +134,8 @@ struct BatteryReport: Equatable, Sendable {
     /// them out.
     var minutesToEmpty: Int?
     var minutesToFull: Int?
+    /// Watts into the battery, negative while it drains, as the registry last had them: up to a minute old.
+    var gaugeWatts: Double?
 
     /// What is left of the capacity when new, in whole percent. macOS's own figure in Settings can
     /// differ by a point or two.
@@ -164,6 +166,9 @@ struct BatteryReport: Equatable, Sendable {
         cycleCount = registry["CycleCount"] as? Int
         designCapacity = int("DesignCapacity")
         currentCapacity = int("NominalChargeCapacity") ?? (registry["AppleRawMaxCapacity"] as? Int)
+        func signed(_ key: String) -> Double? { (registry[key] as? NSNumber).map { Double($0.int64Value) } }
+        gaugeWatts = PowerReading.watts(
+            millivolts: signed("Voltage"), milliamps: signed("InstantAmperage") ?? signed("Amperage"))
     }
 }
 
