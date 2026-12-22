@@ -40,9 +40,14 @@ public enum SpaceID: String, CaseIterable, Codable, Hashable, Identifiable, Send
         }
     }
 
-    /// The screens that slide over the whole body of the space, each from a row on its page: Mac's
-    /// Sound, Displays, Network, Storage and System. The others have none.
+    /// The screens that slide over the whole body of the space: Mac's rows, and Power, which its Battery card
+    /// opens. The others have none.
     public var details: [FeatureID] {
+        self == .mac ? rows + [.performance] : []
+    }
+
+    /// The screens with a row on the space's page: Mac's Sound, Displays, Network, Storage and System.
+    public var rows: [FeatureID] {
         self == .mac ? [.sound, .monitors, .network, .storage, .admin] : []
     }
 
@@ -71,6 +76,7 @@ public enum SpaceID: String, CaseIterable, Codable, Hashable, Identifiable, Send
         switch (self, feature) {
         case (.mac, .monitors): "Displays"
         case (.mac, .admin): "System"
+        case (.mac, .performance): "Power"
         default: feature.title
         }
     }

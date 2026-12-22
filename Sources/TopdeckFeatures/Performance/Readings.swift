@@ -167,8 +167,9 @@ struct BatteryReport: Equatable, Sendable {
         designCapacity = int("DesignCapacity")
         currentCapacity = int("NominalChargeCapacity") ?? (registry["AppleRawMaxCapacity"] as? Int)
         func signed(_ key: String) -> Double? { (registry[key] as? NSNumber).map { Double($0.int64Value) } }
-        gaugeWatts = PowerReading.watts(
-            millivolts: signed("Voltage"), milliamps: signed("InstantAmperage") ?? signed("Amperage"))
+        gaugeWatts =
+            BatteryPack(
+                millivolts: signed("Voltage"), milliamps: signed("InstantAmperage") ?? signed("Amperage"))?.watts
     }
 }
 
@@ -283,6 +284,8 @@ struct PerformanceHistory: Equatable, Sendable {
     var disk = RingBuffer()
     var memory = RingBuffer()
     var battery = RingBuffer()
+    /// The battery's watts, negative while it drains.
+    var power = RingBuffer()
 
     /// Adds one reading. A rate that isn't known yet (the first reading) is left out, not drawn as zero.
     mutating func record(_ snapshot: PerformanceFeature.Snapshot) {
@@ -292,6 +295,7 @@ struct PerformanceHistory: Equatable, Sendable {
         if let read = snapshot.diskRead, let written = snapshot.diskWritten { disk.append(read + written) }
         if let memory = snapshot.memory, memory.total > 0 { self.memory.append(memory.used / memory.total * 100) }
         if let battery = snapshot.battery { self.battery.append(Double(battery.percent)) }
+        if let power = snapshot.power { self.power.append(power.battery) }
     }
 }
 

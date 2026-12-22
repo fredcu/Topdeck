@@ -1676,6 +1676,40 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
 
+## powerflow (MIT)
+
+https://github.com/dylansantwani/powerflow at commit
+83af44c3f7ea0fd2f198cf80919fd7a56bf692a9. The Power screen's diagram adapts
+`Sources/PowerFlowKit/SankeyLayout.swift` (`PowerFlowLayout.swift`, in
+`Sources/TopdeckFeatures/Performance`), with its checks: the order of the ribbons
+and their outline. Topdeck's changes: a thin ribbon keeps a least thickness, the
+labels stand beside the nodes, and only the geometry is kept. The SMC tests use
+its captured bytes.
+
+```text
+MIT License
+
+Copyright (c) 2026 Dylan
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
 ## Name (License)
 https://github.com/owner/repo
 Copyright (c) YEAR Holder

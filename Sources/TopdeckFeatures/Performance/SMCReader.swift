@@ -221,9 +221,9 @@ final class SMCReader: @unchecked Sendable {
     /// Watts coming in from the adapter.
     func adapterPower() -> Double? { read(SMC.adapterPowerKey) }
 
-    /// Watts into the battery, negative while it drains.
-    func batteryPower() -> Double? {
-        PowerReading.watts(millivolts: read(SMC.packVoltageKey), milliamps: read(SMC.packCurrentKey))
+    /// The battery's voltage and current.
+    func batteryPack() -> BatteryPack? {
+        BatteryPack(millivolts: read(SMC.packVoltageKey), milliamps: read(SMC.packCurrentKey))
     }
 
     /// The key's size and type. That the Mac has no such key is remembered; a call that failed is not, so the key

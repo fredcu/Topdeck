@@ -88,7 +88,7 @@ public struct MacScreen: View {
 
     /// The screens that slide over the page, in one card sharing its height, each with where things stand.
     private var list: some View {
-        let features = SpaceID.mac.openableDetails(enabled: enabled)
+        let features = SpaceID.mac.openableDetails(enabled: enabled).filter(SpaceID.mac.rows.contains)
         return VStack(spacing: 0) {
             ForEach(Array(features.enumerated()), id: \.element) { index, feature in
                 if index > 0 { Rectangle().fill(Deck.hairline).frame(height: 1) }

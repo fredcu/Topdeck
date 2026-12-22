@@ -68,7 +68,9 @@ struct MacSnapshotTests {
                 report.minutesToEmpty = report.isPluggedIn ? nil : 222
                 report.minutesToFull = report.isCharging ? 70 : nil
                 snapshot.battery = report
+                report.adapterWatts = report.isPluggedIn ? 96 : nil
                 snapshot.power = power
+                snapshot.pack = BatteryPack(millivolts: 12_900, milliamps: (power?.battery ?? 0) / 12.9 * 1000)
             }
             let apps: [(String, Double, Double)] = [
                 ("Xcode", 48.2, 3.1e9), ("Safari", 12.6, 1.4e9), ("WindowServer", 9.8, 0.612e9),
@@ -157,20 +159,22 @@ struct MacSnapshotTests {
         try render(screen, name: "R3c-Mac-nogpu", detail: nil)
     }
 
-    @Test func theBatteryCardShowsItsPowerWhileItMoves() throws {
+    @Test func theBatteryCardShowsItsPowerAndOpensThePowerScreen() throws {
         var short = try #require(PowerFlow(isPluggedIn: true, adapter: 87.8, battery: -16.9))
         short.fallsShort = true
         let flows: [(String, PowerFlow?)] = [
             ("charging", PowerFlow(isPluggedIn: true, adapter: 61.4, battery: 26.2)),
-            ("idle", PowerFlow(isPluggedIn: true, adapter: 19, battery: 0)), ("short", short), ("unknown", nil),
+            ("idle", PowerFlow(isPluggedIn: true, adapter: 19, battery: 0)), ("short", short),
+            ("battery", PowerFlow(isPluggedIn: false, adapter: nil, battery: -14.3)), ("unknown", nil),
         ]
         for (name, flow) in flows {
             let performance = sample(power: flow)
             #expect(performance.snapshot.power == flow)
             let screen = MacScreen(
                 performance: performance, mixer: mixer(), monitors: nil, admin: nil,
-                enabled: Set(FeatureID.allCases), detail: { _ in AnyView(EmptyView()) })
+                enabled: Set(FeatureID.allCases), detail: { _ in AnyView(PowerScreen(performance: performance)) })
             try render(screen, name: "Power-Mac-\(name)", detail: nil)
+            try render(screen, name: "Power-\(name)", detail: .performance)
         }
     }
 

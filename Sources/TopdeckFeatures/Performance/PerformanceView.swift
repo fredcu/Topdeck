@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 import SwiftUI
+import TopdeckCore
 import TopdeckSurface
 
 /// The Mac page's left side, as the board: a thermal strip (the system's verdict on heat, then CPU, GPU, SSD
@@ -8,6 +9,8 @@ import TopdeckSurface
 /// a line of detail. A Mac without a battery shows its uptime in the last tile.
 public struct PerformanceView: View {
     let performance: PerformanceFeature
+
+    @Environment(\.openDeckDetail) private var openDetail
 
     public init(performance: PerformanceFeature) { self.performance = performance }
 
@@ -108,10 +111,23 @@ public struct PerformanceView: View {
 
     @ViewBuilder private func battery(_ snapshot: PerformanceFeature.Snapshot, _ compact: Bool) -> some View {
         if let battery = snapshot.battery {
-            MetricTile(
+            // The Power screen has nothing to show until the adapter's power is known.
+            let opens = snapshot.power?.mac != nil
+            let tile = MetricTile(
                 name: "Battery", detail: battery.health.map { "Health \($0)%" } ?? "", value: "\(battery.percent)",
                 unit: "%", visual: .bar([(Double(battery.percent) / 100, 1)], tint: Deck.Accent.mac),
-                caption: MacFormat.battery(battery), aside: watts(snapshot.power), compact: compact, hidesDetail: true)
+                caption: MacFormat.battery(battery), aside: watts(snapshot.power), compact: compact, hidesDetail: true,
+                opens: opens)
+            if opens {
+                Button {
+                    openDetail(.performance)
+                } label: {
+                    tile.contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            } else {
+                tile
+            }
         } else {
             // A Mac without a battery: how long it has been on.
             MetricTile(
@@ -277,6 +293,8 @@ private struct MetricTile: View {
     /// The smallest deck: no caption line (and for the battery no detail); they stay in the tooltip.
     let compact: Bool
     var hidesDetail = false
+    /// Whether a click opens a screen: a chevron says so.
+    var opens = false
 
     var body: some View {
         let shown = compact && hidesDetail ? "" : detail
@@ -288,6 +306,7 @@ private struct MetricTile: View {
                     .layoutPriority(1)
                 Spacer(minLength: 0)
                 Text(shown).font(.system(size: 12)).foregroundStyle(Deck.tertiary).minimumScaleFactor(0.65)
+                if compact, opens { chevron }
             }
             .lineLimit(1)
             HStack(alignment: .firstTextBaseline, spacing: 2) {
@@ -306,8 +325,15 @@ private struct MetricTile: View {
             .minimumScaleFactor(0.6)
             .padding(.top, 4)
             chart.padding(.top, 6)
-            if !compact, !caption.isEmpty {
-                Text(caption).font(.system(size: 11.5)).foregroundStyle(Deck.tertiary).lineLimit(1).padding(.top, 6)
+            if !compact, !caption.isEmpty || opens {
+                HStack(spacing: 6) {
+                    Text(caption).font(.system(size: 11.5)).foregroundStyle(Deck.tertiary).lineLimit(1)
+                    if opens {
+                        Spacer(minLength: 0)
+                        chevron
+                    }
+                }
+                .padding(.top, 6)
             }
         }
         .padding(.horizontal, 12)
@@ -322,6 +348,8 @@ private struct MetricTile: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(spoken)
     }
+
+    private var chevron: some View { DeckIconView(.chevronRight, size: 10).foregroundStyle(Deck.tertiary) }
 
     @ViewBuilder private var chart: some View {
         switch visual {

@@ -48,10 +48,10 @@ struct PowerFlowTests {
     }
 
     @Test func aBatterysPowerNeedsAVoltageAndACurrentItCanHave() throws {
-        #expect(PowerReading.watts(millivolts: 12_000, milliamps: -1000) == -12)
-        #expect(PowerReading.watts(millivolts: 0, milliamps: 1000) == nil)
-        #expect(PowerReading.watts(millivolts: 12_000, milliamps: 32_767) == nil)
-        #expect(PowerReading.watts(millivolts: nil, milliamps: 1) == nil)
+        #expect(BatteryPack(millivolts: 12_000, milliamps: -1000)?.watts == -12)
+        #expect(BatteryPack(millivolts: 0, milliamps: 1000) == nil)
+        #expect(BatteryPack(millivolts: 12_000, milliamps: 32_767) == nil)
+        #expect(BatteryPack(millivolts: nil, milliamps: 1) == nil)
         var report = BatteryReport()
         report.apply(registry: ["Voltage": 12_000, "Amperage": -500, "InstantAmperage": -1000])
         #expect(report.gaugeWatts == -12, "the current now, not its average")
@@ -110,5 +110,103 @@ struct PowerFlowTests {
         #expect(MacFormat.spokenWatts(short) == "draining at 17 watts")
         short.fallsShort = true
         #expect(MacFormat.spokenWatts(short) == "the adapter falls short, draining at 17 watts")
+    }
+}
+
+/// The Power screen's geometry and words. The layout's checks follow those of the project it comes from.
+struct PowerScreenTests {
+    private func layout(_ isPluggedIn: Bool, _ adapter: Double?, _ battery: Double) throws -> PowerFlowLayout {
+        let flow = try #require(PowerFlow(isPluggedIn: isPluggedIn, adapter: adapter, battery: battery))
+        return PowerFlowLayout(flow, height: 124, gap: 24)
+    }
+
+    private func thickness(_ span: ClosedRange<CGFloat>) -> CGFloat { span.upperBound - span.lowerBound }
+
+    @Test func chargingSplitsTheAdapterBetweenTheMacAndTheBattery() throws {
+        let charging = try layout(true, 60, 15)
+        #expect(charging.links.map(\.id) == ["adapter-mac", "adapter-battery"])
+        #expect(charging.links.map { thickness($0.start) } == [75, 25], "as thick as their watts")
+        #expect(charging.nodes.filter(\.isSource).map(\.kind) == [.adapter])
+        #expect(charging.nodes.filter { !$0.isSource }.map(\.kind) == [.mac, .battery])
+        #expect(charging.nodes.filter { !$0.isSource }.map(\.span) == [0...75, 99...124], "over the whole height")
+        #expect(charging.nodes.first { $0.isSource }?.span == 12...112, "centred beside them")
+    }
+
+    @Test func anAssistingBatteryJoinsTheAdapterUnderIt() throws {
+        let assisting = try layout(true, 60, -20)
+        #expect(assisting.links.map(\.id) == ["adapter-mac", "battery-mac"])
+        #expect(assisting.links.map { thickness($0.end) } == [75, 25])
+        #expect(assisting.links[0].start.upperBound < assisting.links[1].start.lowerBound, "they do not cross")
+        #expect(assisting.links[0].end.upperBound == assisting.links[1].end.lowerBound)
+    }
+
+    @Test func oneWayIsOneRibbonOverTheHeight() throws {
+        #expect(try layout(true, 19, 0).links.map(\.id) == ["adapter-mac"])
+        let battery = try layout(false, nil, -14)
+        #expect(battery.links.map(\.id) == ["battery-mac"] && battery.links[0].start == 0...124)
+        #expect(battery.nodes.map(\.kind) == [.battery, .mac])
+    }
+
+    @Test func aThinRibbonStaysVisibleAndTheOtherGivesItTheRoom() throws {
+        let trickle = try layout(true, 100, 0.5)
+        let sizes = trickle.links.map { thickness($0.start) }
+        #expect(sizes[1] == 3 && sizes[0] == 97)
+        #expect(try layout(true, nil, 20).links.isEmpty, "the adapter's power is not known")
+        #expect(try layout(true, 0, 0).nodes.isEmpty, "nothing flows")
+        let tiny = PowerFlowLayout(
+            try #require(PowerFlow(isPluggedIn: true, adapter: 60, battery: 15)), height: 0, gap: 24)
+        #expect(tiny.links.allSatisfy { thickness($0.start) >= 0 && thickness($0.end) >= 0 })
+    }
+
+    @Test func labelsStayInsideAndApart() throws {
+        let nodes = try layout(true, 100, 0.5).nodes.filter { !$0.isSource }
+        let centers = PowerFlowLayout.labelCenters(nodes, label: 50, height: 124)
+        #expect(centers.count == 2 && centers[1] - centers[0] >= 50)
+        #expect(centers[0] >= 25 && centers[1] <= 99)
+    }
+
+    @Test func aRibbonsOutlineRunsFromEdgeToEdge() {
+        let box = PowerFlowLayout.ribbon(from: 10...30, to: 40...60, width: 200).boundingBoxOfPath
+        #expect(box.minX == 0 && box.maxX == 200 && box.minY == 10 && box.maxY == 60)
+    }
+
+    @Test func theCurveKeepsZeroInViewAndABatteryAtRestLevel() {
+        let size = CGSize(width: 100, height: 52)
+        let both = PowerCurve.curve([-10, 0, 40], in: size)
+        #expect(both.points.map(\.x) == [0, 50, 100])
+        #expect(both.points[0].y == 51 && both.points[1].y == both.zero && both.points[2].y == 1)
+        let rest = PowerCurve.curve([0, 0], in: size)
+        #expect(rest.zero == 51 && rest.points.allSatisfy { $0.y == rest.zero })
+        #expect(PowerCurve.curve([-1, -1], in: size).zero == 1, "draining hangs from the top")
+        #expect(PowerCurve.curve([3], in: size).points.isEmpty, "one value is no line")
+    }
+
+    @Test func theFiguresAndTheirWords() throws {
+        #expect(MacFormat.tenths(35.2) == "35.2" && MacFormat.signedTenths(26.2) == "+26.2")
+        #expect(MacFormat.signedTenths(-16.9) == "−16.9")
+        let pack = try #require(BatteryPack(millivolts: 12_940, milliamps: -1010))
+        #expect(MacFormat.pack(pack) == "12.9 V, −1.01 A")
+        let charging = try #require(PowerFlow(isPluggedIn: true, adapter: 61.4, battery: 26.2))
+        #expect(
+            MacFormat.spokenFlow(charging, percent: 42)
+                == "Adapter 61.4 watts. Mac 35.2 watts. Battery charging at 26.2 watts, 42 percent.")
+        let battery = try #require(PowerFlow(isPluggedIn: false, adapter: nil, battery: -14.3))
+        #expect(MacFormat.spokenFlow(battery, percent: nil) == "Mac 14.3 watts. Battery draining at 14.3 watts.")
+        let idle = try #require(PowerFlow(isPluggedIn: true, adapter: 19, battery: 0))
+        #expect(
+            MacFormat.spokenFlow(idle, percent: 80)
+                == "Adapter 19.0 watts. Mac 19.0 watts. Battery at rest, 80 percent.")
+    }
+
+    @Test func theHistoryKeepsTheBatterysPowerWithItsSign() {
+        var history = PerformanceHistory()
+        var snapshot = PerformanceFeature.Snapshot()
+        history.record(snapshot)
+        #expect(history.power.values.isEmpty)
+        snapshot.power = PowerFlow(isPluggedIn: false, adapter: nil, battery: -12)
+        history.record(snapshot)
+        snapshot.power = PowerFlow(isPluggedIn: true, adapter: 60, battery: 25)
+        history.record(snapshot)
+        #expect(history.power.values == [-12, 25])
     }
 }

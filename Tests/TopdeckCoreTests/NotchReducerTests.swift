@@ -175,6 +175,15 @@ struct NotchReducerTests {
         #expect(state.presentation == .expanded(space: .now) && state.detail == nil, "a closed notch forgets it")
     }
 
+    @Test func performanceShowsTheMacPageAndOnlyItsCardOpensPower() {
+        var state = after(.show, .showFeature(.performance))
+        #expect(state.presentation == .expanded(space: .mac) && state.detail == nil)
+        _ = state.handle(.openDetail(.performance))
+        #expect(state.detail == .performance && state.onScreen.contains(.performance))
+        _ = state.handle(.openDetail(nil))
+        #expect(state.detail == nil)
+    }
+
     @Test func aDetailForAFeatureThatIsOffIsNotOpened() {
         var state = after(.show, .setSpaces(only(.performance, .sound)), .clicked, .selectSpace(.mac))
         _ = state.handle(.openDetail(.storage))

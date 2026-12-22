@@ -238,7 +238,8 @@ a bar of what is used, read and write speed. Battery: Health, the charge, a bar,
 or the time to full, or the state. At the right of the charge, its power (Semibold 14): "+26 W" in the accent while it
 charges, "−12 W" in the text colour while it drains, with a decimal under ten watts, and in signal once it has drained
 for ten seconds with the adapter in, which means the adapter is too small. At rest, or when the Mac doesn't say, there
-is no figure and no "–". A Mac without a battery shows its uptime in the last tile. At 620×340 the
+is no figure and no "–". A click on the card opens the Power screen, and a chevron at its bottom right (beside its name
+at 620×340) says so while there is a flow to show. A Mac without a battery shows its uptime in the last tile. At 620×340 the
 captions and the battery's detail are left out (they stay in the tooltip and for VoiceOver). Right, 192
 wide (176 at the smallest size): one card of the output volume (a click on its icon mutes) and the brightness
 of the external monitors that answer over DDC, or that are dimmed in software when they don't (hidden when none
@@ -250,6 +251,21 @@ known; only what the features already hold, so nothing is started for the row) a
 whole body, with the second row back, as "‹ Sound", and everything those screens did stays there. System is there when
 Performance or System Admin is on. The history is
 a ring buffer of a minute kept in memory while the page is on screen.
+
+#### Power screen
+
+Over the page like the others, as "‹ Power", but opened by the Battery card and not by a row. Two cards (radius 14), the
+diagram taking 58% of the height. The diagram has its sources at the left and its sinks at the right, each a 5 point bar
+as tall as its watts, with a ribbon between them as thick as what it carries, at 42% from the source's colour to the
+sink's: Adapter in the Now accent, Battery in the Mac accent, Mac in secondary. Charging, the adapter splits into Mac
+and Battery; at rest there is only Adapter to Mac; with an adapter that is too small Adapter and Battery join into Mac;
+on battery there is only Battery to Mac. A ribbon is never thinner than 3 points. Beside each bar its name (Semibold 12
+secondary), its watts with one decimal (Rounded 26 semibold, "W" 14) and a detail (11.5 tertiary): "of 96 W" for the
+adapter's rating, "42%, 1:10 to full" for the battery, whose figure has its sign and turns signal when the adapter falls
+short. The three figures always add up. Under it the battery's watts over the last minute (12.9 V, 2.03 A at the right),
+over a dashed zero: above it charges, below it drains. At 620×340 the figures are 20 and the details are left out.
+Changes ease over 0.3 seconds, or not at all with Reduce Motion; nothing flows. VoiceOver reads the diagram as one
+sentence for each part. When the figures go while it is open it says "Unavailable".
 
 #### Displays screen
 

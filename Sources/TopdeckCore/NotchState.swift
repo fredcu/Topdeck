@@ -469,13 +469,14 @@ public struct NotchState: Hashable, Sendable {
         activity.feature.map(spaceSet.enabled.contains) ?? true
     }
 
-    /// Makes `feature`'s space the one to open next, on its detail screen if the feature is one. A
-    /// feature on no space on show, or none, leaves the last space as it was.
+    /// Makes `feature`'s space the one to open next, on its detail screen if the feature has a row there:
+    /// Performance is the Mac page itself, not the Power screen over it. A feature on no space on show, or none,
+    /// leaves the last space as it was.
     private mutating func aim(at feature: FeatureID?) {
         detail = nil
         guard let feature, spaceSet.enabled.contains(feature), let space = spaceSet.target(for: feature) else { return }
         lastSpace = space
-        detail = space.details.contains(feature) ? feature : nil
+        detail = space.rows.contains(feature) ? feature : nil
     }
 
     /// Makes Now the space to open next, or the first space on show when Now is hidden.

@@ -16,17 +16,18 @@ struct SpaceTests {
         #expect(SpaceID(rawValue: "stash") == nil, "there is no Stash space any more")
     }
 
-    @Test func macHasFiveDetailScreensAndNoOtherSpaceHasAny() {
-        #expect(SpaceID.mac.details == [.sound, .monitors, .network, .storage, .admin])
+    @Test func macHasFiveRowsAndPowerAndNoOtherSpaceHasAny() {
+        #expect(SpaceID.mac.rows == [.sound, .monitors, .network, .storage, .admin])
+        #expect(SpaceID.mac.details == SpaceID.mac.rows + [.performance], "Power opens from the Battery card")
         #expect(SpaceID.allCases.filter { !$0.details.isEmpty } == [.mac])
         let titles = SpaceID.mac.details.map { SpaceID.mac.detailTitle($0) }
-        #expect(titles == ["Sound", "Displays", "Network", "Storage", "System"])
-        #expect(FeatureID.storage.detailSpace == .mac && FeatureID.performance.detailSpace == nil)
+        #expect(titles == ["Sound", "Displays", "Network", "Storage", "System", "Power"])
+        #expect(FeatureID.storage.detailSpace == .mac && FeatureID.performance.detailSpace == .mac)
     }
 
     @Test func systemIsOpenableAsSoonAsPerformanceOrSystemAdminIsOn() {
         #expect(SpaceID.mac.openableDetails(enabled: Set(FeatureID.allCases)) == SpaceID.mac.details)
-        #expect(SpaceID.mac.openableDetails(enabled: [.performance]) == [.admin])
+        #expect(SpaceID.mac.openableDetails(enabled: [.performance]) == [.admin, .performance])
         #expect(SpaceID.mac.openableDetails(enabled: [.admin, .sound]) == [.sound, .admin])
         #expect(SpaceID.mac.openableDetails(enabled: [.sound]) == [.sound])
         #expect(SpaceID.tools.openableDetails(enabled: [.performance]).isEmpty)

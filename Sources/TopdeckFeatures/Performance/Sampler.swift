@@ -80,10 +80,11 @@ final class Sampler: SnapshotSource, @unchecked Sendable {
             next.temperatures = temperatures.isEmpty ? nil : temperatures
         }
         next.battery = Probes.battery()
+        next.pack = next.battery == nil ? nil : smc?.batteryPack()
         next.power = next.battery.flatMap { battery in
             power.update(
                 PowerReading(
-                    isPluggedIn: battery.isPluggedIn, adapter: smc?.adapterPower(), battery: smc?.batteryPower(),
+                    isPluggedIn: battery.isPluggedIn, adapter: smc?.adapterPower(), battery: next.pack?.watts,
                     gauge: battery.gaugeWatts), at: now)
         }
         last = current

@@ -13,12 +13,21 @@ struct PowerReading: Equatable, Sendable {
     var battery: Double?
     /// The same from the battery's registry entry, up to a minute old: it only stands in for `battery`.
     var gauge: Double?
+}
 
-    /// The pack's voltage times its signed current; nil unless both can be a Mac battery's.
-    static func watts(millivolts: Double?, milliamps: Double?) -> Double? {
+/// The battery pack's voltage and its current, which is positive while it charges.
+struct BatteryPack: Equatable, Sendable {
+    let volts: Double
+    let amps: Double
+
+    var watts: Double { volts * amps }
+
+    /// Nil unless both can be a Mac battery's.
+    init?(millivolts: Double?, milliamps: Double?) {
         guard let millivolts, let milliamps, (1000...30_000).contains(millivolts), abs(milliamps) <= 20_000
         else { return nil }
-        return millivolts * milliamps / 1_000_000
+        volts = millivolts / 1000
+        amps = milliamps / 1000
     }
 }
 

@@ -64,6 +64,34 @@ enum MacFormat {
         }
     }
 
+    /// "61.4": the Power screen's figures keep their decimal, so that they add up.
+    static func tenths(_ watts: Double) -> String { String(format: "%.1f", abs(watts)) }
+
+    /// "+26.2" or "−16.9".
+    static func signedTenths(_ watts: Double) -> String { "\(watts < 0 ? "−" : "+")\(tenths(watts))" }
+
+    /// "12.9 V, 2.03 A"; the current is negative while the battery drains.
+    static func pack(_ pack: BatteryPack) -> String {
+        let sign = pack.amps < 0 ? "−" : ""
+        return String(format: "%.1f V, ", pack.volts) + sign + String(format: "%.2f A", abs(pack.amps))
+    }
+
+    /// The whole diagram in words: "Adapter 61.4 watts. Mac 35.2 watts. Battery charging at 26.2 watts, 42 percent."
+    static func spokenFlow(_ flow: PowerFlow, percent: Int?) -> String {
+        var parts: [String] = []
+        if flow.isPluggedIn, let adapter = flow.adapter { parts.append("Adapter \(tenths(adapter)) watts") }
+        if let mac = flow.mac { parts.append("Mac \(tenths(mac)) watts") }
+        let state =
+            switch flow.state {
+            case .charging: "charging at \(tenths(flow.battery)) watts"
+            case .idle: "at rest"
+            case .assisting, .onBattery: "draining at \(tenths(flow.battery)) watts"
+            }
+        parts.append("Battery \(state)" + (percent.map { ", \($0) percent" } ?? ""))
+        if flow.fallsShort { parts.append("The adapter falls short") }
+        return parts.joined(separator: ". ") + "."
+    }
+
     private static func watts(_ value: Double) -> String {
         let size = abs(value)
         return String(format: size < 9.95 ? "%.1f" : "%.0f", size)

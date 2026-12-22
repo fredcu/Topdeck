@@ -186,7 +186,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 SystemScreen(
                     performance: preferences.isEnabled(.performance) ? performance : nil,
                     admin: preferences.isEnabled(.admin) ? admin : nil))
-        case .performance: return AnyView(performance.view)
+        case .performance: return AnyView(PowerScreen(performance: performance))
         }
     }
 

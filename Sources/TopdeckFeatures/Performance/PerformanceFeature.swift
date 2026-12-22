@@ -31,6 +31,8 @@ public final class PerformanceFeature: NotchFeature {
         var battery: BatteryReport?
         /// Where the power goes; nil on a Mac without a battery, or while it isn't known.
         var power: PowerFlow?
+        /// The battery's voltage and current, from the SMC alone.
+        var pack: BatteryPack?
         var loadAverage: Double?
         var chipName: String?
         var thermal = ThermalLevel.normal

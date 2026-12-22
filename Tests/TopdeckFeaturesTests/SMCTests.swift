@@ -69,11 +69,12 @@ struct SMCTests {
         let smc = FakeSMC()
         let reader = try #require(SMCReader(open: { smc }))
         reader.startRound()
-        let watts = try #require(reader.batteryPower())
-        #expect(abs(watts - -19.8405) < 0.0001)  // 13.227 V × -1.5 A
+        let pack = try #require(reader.batteryPack())
+        #expect(pack.volts == 13.227 && pack.amps == -1.5)
+        #expect(abs(pack.watts - -19.8405) < 0.0001)
         #expect(reader.adapterPower() == 35.5)
         smc.values["B0AC"] = nil
-        #expect(try #require(SMCReader(open: { smc })).batteryPower() == nil, "no current, no power")
+        #expect(try #require(SMCReader(open: { smc })).batteryPack() == nil, "no current, no power")
     }
 
     @Test func aKeyThatFailedOnceIsAskedForAgainAndAMissingOneIsNot() throws {
