@@ -7,8 +7,8 @@ enum SamplingProbe: CaseIterable, Hashable, Sendable {
 
 enum ProbeReading: Sendable {
     case quick(PerformanceFeature.Snapshot, ratesReady: Bool)
-    case diskSpace(free: Int64, total: Int64)
-    case networkInterface(String?)
+    case diskSpace(free: Int64, total: Int64, sampledAt: Date)
+    case networkInterface(String?, sampledAt: Date)
     case temperatures(Temperatures?)
 }
 
@@ -131,17 +131,19 @@ final class Sampler: SnapshotSource, @unchecked Sendable {
         let now = Date.now
         if let diskSpaceReadAt, now.timeIntervalSince(diskSpaceReadAt) < 15 { return nil }
         let space = Probes.diskSpace()
-        diskSpaceReadAt = .now
+        let sampledAt = Date.now
+        diskSpaceReadAt = sampledAt
         guard let space else { return nil }
-        return .diskSpace(free: space.free, total: space.total)
+        return .diskSpace(free: space.free, total: space.total, sampledAt: sampledAt)
     }
 
     private func networkInterface() -> ProbeReading? {
         let now = Date.now
         if let networkInterfaceReadAt, now.timeIntervalSince(networkInterfaceReadAt) < 15 { return nil }
         let name = Probes.primaryInterface()
-        networkInterfaceReadAt = .now
-        return .networkInterface(name)
+        let sampledAt = Date.now
+        networkInterfaceReadAt = sampledAt
+        return .networkInterface(name, sampledAt: sampledAt)
     }
 
     private func temperatures() -> ProbeReading {

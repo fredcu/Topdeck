@@ -141,6 +141,24 @@ struct PerformanceTests {
         feature.phase = .background
     }
 
+    @Test func slowProbeResultsSurviveAQuickReturnWithinTheirRefreshInterval() async {
+        let source = IntervalHeldSource()
+        let feature = PerformanceFeature(source: { source }, interval: 3600, firstRateDelay: 3600)
+        feature.phase = .foreground
+        source.waitForSlowReads()
+        feature.phase = .background
+        feature.phase = .foreground
+        source.releaseSlowReads()
+
+        await feature.waitUntil {
+            source.attempts(.diskSpace) == 2 && source.attempts(.networkInterface) == 2
+        }
+        #expect(feature.snapshot.diskFree == 123 && feature.snapshot.diskTotal == 456)
+        #expect(feature.snapshot.networkInterface == "Wi-Fi")
+        #expect(source.systemReads(.diskSpace) == 1 && source.systemReads(.networkInterface) == 1)
+        feature.phase = .background
+    }
+
     @Test func returningKeepsTheLastRateUntilANewVisitHasTwoReadings() async {
         let source = SequenceSource(
             [
@@ -306,8 +324,8 @@ private final class SplitHeldSource: SnapshotSource, @unchecked Sendable {
     func read(_ probe: SamplingProbe) -> ProbeReading? {
         switch probe {
         case .quick: return .quick(sample(gpu: 44), ratesReady: false)
-        case .diskSpace: return .diskSpace(free: 123, total: 456)
-        case .networkInterface: return .networkInterface("Wi-Fi")
+        case .diskSpace: return .diskSpace(free: 123, total: 456, sampledAt: .now)
+        case .networkInterface: return .networkInterface("Wi-Fi", sampledAt: .now)
         case .temperatures:
             entered.signal()
             gate.wait()
@@ -318,6 +336,47 @@ private final class SplitHeldSource: SnapshotSource, @unchecked Sendable {
     func reset() {}
     func waitForTemperatures() { #expect(entered.wait(timeout: .now() + 5) == .success) }
     func releaseTemperatures() { gate.signal() }
+}
+
+private final class IntervalHeldSource: SnapshotSource, @unchecked Sendable {
+    private let entered = DispatchSemaphore(value: 0)
+    private let gate = DispatchSemaphore(value: 0)
+    private let lock = NSLock()
+    private var lastReadAt: [SamplingProbe: Date] = [:]
+    private var attemptCounts: [SamplingProbe: Int] = [:]
+    private var systemReadCounts: [SamplingProbe: Int] = [:]
+
+    func attempts(_ probe: SamplingProbe) -> Int { lock.withLock { attemptCounts[probe, default: 0] } }
+    func systemReads(_ probe: SamplingProbe) -> Int { lock.withLock { systemReadCounts[probe, default: 0] } }
+
+    func read(_ probe: SamplingProbe) -> ProbeReading? {
+        if probe == .quick { return .quick(sample(gpu: 44), ratesReady: false) }
+        guard probe == .diskSpace || probe == .networkInterface else { return nil }
+        let mayRead = lock.withLock { () -> Bool in
+            attemptCounts[probe, default: 0] += 1
+            if let lastReadAt = lastReadAt[probe], Date.now.timeIntervalSince(lastReadAt) < 15 { return false }
+            systemReadCounts[probe, default: 0] += 1
+            return true
+        }
+        guard mayRead else { return nil }
+
+        entered.signal()
+        gate.wait()
+        let sampledAt = Date.now
+        lock.withLock { lastReadAt[probe] = sampledAt }
+        if probe == .diskSpace { return .diskSpace(free: 123, total: 456, sampledAt: sampledAt) }
+        return .networkInterface("Wi-Fi", sampledAt: sampledAt)
+    }
+
+    func reset() {}
+    func waitForSlowReads() {
+        #expect(entered.wait(timeout: .now() + 5) == .success)
+        #expect(entered.wait(timeout: .now() + 5) == .success)
+    }
+    func releaseSlowReads() {
+        gate.signal()
+        gate.signal()
+    }
 }
 
 private final class QuietMac: SnapshotSource, @unchecked Sendable {

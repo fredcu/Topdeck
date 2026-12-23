@@ -69,7 +69,7 @@ public final class PerformanceFeature: NotchFeature {
     @ObservationIgnored private var timer: DispatchSourceTimer?
     /// Reused between visits, but never read while the tab is out of sight.
     @ObservationIgnored private var source: (any SnapshotSource)?
-    /// A reading that finishes after its visit is over is thrown away.
+    /// Quick and temperature readings from an old visit are thrown away; slow disk and network-name readings are retained.
     @ObservationIgnored private var visit = 0
     @ObservationIgnored private var reading: [SamplingProbe: Bool] = [:]
     @ObservationIgnored private var readingVisit: [SamplingProbe: Int] = [:]
@@ -171,7 +171,14 @@ public final class PerformanceFeature: NotchFeature {
 
     private func finish(_ result: ProbeReading?, probe: SamplingProbe, visit: Int) {
         reading[probe] = false
-        if visit == self.visit, phase == .foreground, let result { apply(result, at: .now) }
+        if let result {
+            switch result {
+            case .diskSpace(_, _, let sampledAt), .networkInterface(_, let sampledAt):
+                apply(result, at: sampledAt)
+            default:
+                if visit == self.visit, phase == .foreground { apply(result, at: .now) }
+            }
+        }
         let readAgain = pending[probe] == true
         pending[probe] = false
         if readAgain, phase == .foreground { sample(probe) }
@@ -259,13 +266,13 @@ public final class PerformanceFeature: NotchFeature {
                 }
                 history.record(recent)
             }
-        case .diskSpace(let free, let total):
+        case .diskSpace(let free, let total, let sampledAt):
             snapshot.diskFree = free
             snapshot.diskTotal = total
-            lastDiskSpaceUpdate = now
-        case .networkInterface(let name):
+            lastDiskSpaceUpdate = sampledAt
+        case .networkInterface(let name, let sampledAt):
             snapshot.networkInterface = name
-            lastNetworkInterfaceUpdate = now
+            lastNetworkInterfaceUpdate = sampledAt
         case .temperatures(let temperatures):
             snapshot.temperatures = temperatures
             lastTemperaturesUpdate = now
