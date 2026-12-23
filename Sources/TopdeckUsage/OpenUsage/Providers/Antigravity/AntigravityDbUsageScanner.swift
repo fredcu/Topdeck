@@ -8,8 +8,9 @@ import Foundation
 /// Reads token accounting from Antigravity's local conversation databases, discovered by FelixIsaac
 /// in openusage#1058/#1120. Transcript JSONL files contain no usable generation token counts.
 ///
-/// SQLite batches are bounded, and oversized protobufs are skipped before `hex(data)` runs: real
-/// Antigravity sessions can contain generation blobs hundreds of megabytes in size.
+/// SQLite batches are bounded. A blob over 1 MB is retried on its own, up to 16 MB; anything larger
+/// is skipped before `hex(data)` runs. Real Antigravity sessions can contain generation blobs
+/// hundreds of megabytes in size.
 actor AntigravityDbUsageScanner {
     static let maximumBlobBytes = 1_048_576
     static let maximumRetriedBlobBytes = 16_777_216
@@ -30,6 +31,8 @@ actor AntigravityDbUsageScanner {
     private var scanCache: [String: CachedDatabase] = [:]
     private var didLoadCache = false
     private var cacheNeedsPersistence = false
+    /// Set false by `forgetCache`. An in-flight scan must not write the file back after the provider is off.
+    private var cacheWritesAllowed = true
 
     init(
         sqlite: SQLiteAccessing = SQLiteCLIAccessor(),
@@ -49,7 +52,10 @@ actor AntigravityDbUsageScanner {
             logTag: LogTag.plugin("antigravity"),
             warning: oversizedBlobWarning ?? { count in
                 let noun = count == 1 ? "database" : "databases"
-                AppLog.warn(LogTag.plugin("antigravity"), "Skipped oversized generation records in \(count) Antigravity \(noun)")
+                AppLog.warn(
+                    LogTag.plugin("antigravity"),
+                    "Skipped generation records larger than \(Self.maximumRetriedBlobBytes) bytes in \(count) Antigravity \(noun)"
+                )
             }
         )
     }
@@ -83,13 +89,20 @@ actor AntigravityDbUsageScanner {
     }
 
     /// Drops the in-memory scan and the cache file. Turning the provider off calls this.
+    /// Later persists from a refresh that is already running do not recreate the file.
     func forgetCache() {
+        cacheWritesAllowed = false
         scanCache = [:]
         didLoadCache = true
         cacheNeedsPersistence = false
         if let cacheURL {
             try? FileManager.default.removeItem(at: cacheURL)
         }
+    }
+
+    /// The next scan may write the cache again. Turning the provider back on calls this first.
+    func allowCacheWrites() {
+        cacheWritesAllowed = true
     }
 
     func scan(daysBack: Int = 30, now: Date = Date(), pricing: ModelPricing) async -> LogUsageScan? {
@@ -167,7 +180,10 @@ actor AntigravityDbUsageScanner {
             failingPaths: oversizedPaths
         )
         for path in newlyOversized.sorted() {
-            AppLog.warn(LogTag.plugin("antigravity"), "generation records larger than \(Self.maximumBlobBytes) bytes skipped in \(path)")
+            AppLog.warn(
+                LogTag.plugin("antigravity"),
+                "generation records larger than \(Self.maximumRetriedBlobBytes) bytes skipped in \(path)"
+            )
         }
 
         persistCacheIfNeeded()
@@ -186,6 +202,10 @@ actor AntigravityDbUsageScanner {
     }
 
     private func persistCacheIfNeeded() {
+        guard cacheWritesAllowed else {
+            cacheNeedsPersistence = false
+            return
+        }
         guard cacheNeedsPersistence else { return }
         guard let cacheURL else {
             cacheNeedsPersistence = false

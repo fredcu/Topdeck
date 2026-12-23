@@ -68,6 +68,9 @@ public final class UsageFeature: NotchFeature {
     @ObservationIgnored private let cacheURL: URL
     @ObservationIgnored private let makeRuntimes: @MainActor () -> [ProviderRuntime]
     @ObservationIgnored private var runtimes: [ProviderRuntime]?
+    /// The scanner a refresh is using. Kept after `runtimes` is dropped so turning Antigravity off
+    /// still reaches the scan that is already running.
+    @ObservationIgnored private var liveAntigravityScanner: AntigravityDbUsageScanner?
     @ObservationIgnored private var retryAfter: [String: Date] = [:]
     @ObservationIgnored private var loop: Task<Void, Never>?
     @ObservationIgnored private let now: @Sendable () -> Date
@@ -204,7 +207,12 @@ public final class UsageFeature: NotchFeature {
     public func setEnabled(_ providerID: String, _ on: Bool) {
         if on {
             enabled.insert(providerID)
-            Task { await refresh(providerID, force: true) }
+            Task {
+                if providerID == "antigravity" {
+                    await self.antigravityScanner()?.allowCacheWrites()
+                }
+                await self.refresh(providerID, force: true)
+            }
         } else {
             enabled.remove(providerID)
             snapshots[providerID] = nil
@@ -213,9 +221,9 @@ public final class UsageFeature: NotchFeature {
             retryAfter[providerID] = nil
             saveCache()
             if providerID == "antigravity" {
-                if let scanner = runtimes?.compactMap({ $0 as? AntigravityProvider }).first?.dbUsageScanner {
+                if let scanner = antigravityScanner() {
                     Task { await scanner.forgetCache() }
-                } else if runtimes == nil {
+                } else {
                     AntigravityDbUsageScanner.deleteDefaultCache()
                 }
             }
@@ -327,7 +335,20 @@ public final class UsageFeature: NotchFeature {
         if let runtimes { return runtimes }
         let made = makeRuntimes()
         runtimes = made
+        if let scanner = made.compactMap({ $0 as? AntigravityProvider }).first?.dbUsageScanner {
+            liveAntigravityScanner = scanner
+        }
         return made
+    }
+
+    /// The scanner for the provider that is on screen, or the one a refresh still holds after
+    /// `runtimes` was cleared.
+    private func antigravityScanner() -> AntigravityDbUsageScanner? {
+        if let scanner = runtimes?.compactMap({ $0 as? AntigravityProvider }).first?.dbUsageScanner {
+            liveAntigravityScanner = scanner
+            return scanner
+        }
+        return liveAntigravityScanner
     }
 
     private func fail(_ providerID: String, _ message: String, category: ErrorCategory? = nil) {
