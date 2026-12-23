@@ -706,12 +706,14 @@ final class CodexLogUsageScannerTests: XCTestCase {
             since: .distantPast, pricing: fixedRates()
         )
 
-        // Unpriceable tokens never enter the displayed totals — they surface only through the
-        // warning triangle, so the tile's tokens and dollars stay coherent.
-        XCTAssertEqual(scan.series.daily.first?.totalTokens, 150)
+        // The unknown model's tokens count, with no cost of their own. The priced event keeps its cost.
+        XCTAssertEqual(scan.series.daily.first?.totalTokens, 300)
         XCTAssertNotNil(scan.series.daily.first?.costUSD)
         XCTAssertEqual(scan.unknownModelsByDay["2026-05-12"], ["mystery-model-9"])
-        XCTAssertEqual(scan.modelUsage?.daily.first?.models.map(\.model), ["gpt-5.2"])
+        let models = Dictionary(uniqueKeysWithValues: (scan.modelUsage?.daily.first?.models ?? []).map { ($0.model, $0) })
+        XCTAssertNotNil(models["gpt-5.2"]?.costUSD)
+        XCTAssertEqual(models["mystery-model-9"]?.totalTokens, 150)
+        XCTAssertNil(models["mystery-model-9"]?.costUSD)
     }
 
     func testAggregateUnknownModelOnlyLeavesDayUnbacked() {
@@ -720,11 +722,11 @@ final class CodexLogUsageScannerTests: XCTestCase {
             since: .distantPast, pricing: fixedRates()
         )
 
-        // A day with nothing priceable produces no series entry at all (→ "No data"), but the
-        // unknown-model warning still names what was excluded.
-        XCTAssertTrue(scan.series.daily.isEmpty)
+        // A day with nothing priceable still counts the tokens and has no cost. The warning names the model.
+        XCTAssertEqual(scan.series.daily.first?.totalTokens, 150)
+        XCTAssertNil(scan.series.daily.first?.costUSD)
         XCTAssertEqual(scan.unknownModelsByDay["2026-05-12"], ["mystery-model-9"])
-        XCTAssertEqual(scan.modelUsage?.daily ?? [], [])
+        XCTAssertEqual(scan.modelUsage?.daily.first?.models.first?.model, "mystery-model-9")
     }
 
     func testAggregateFiltersEventsBeforeSince() {

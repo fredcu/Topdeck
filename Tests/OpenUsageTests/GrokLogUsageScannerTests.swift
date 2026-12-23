@@ -112,7 +112,8 @@ final class GrokLogUsageScannerTests: XCTestCase {
 
         let usage = scan(line)
 
-        XCTAssertTrue(usage.series.daily.isEmpty)
+        XCTAssertEqual(usage.series.daily.first?.totalTokens, 500_000)
+        XCTAssertNil(usage.series.daily.first?.costUSD)
         XCTAssertEqual(usage.unknownModelsByDay["2026-06-10"], ["grok-future-model"])
     }
 

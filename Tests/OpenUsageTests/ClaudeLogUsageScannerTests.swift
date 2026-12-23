@@ -307,13 +307,13 @@ final class ClaudeLogUsageScannerTests: XCTestCase {
 
         let scan = ClaudeLogUsageScanner.aggregate(entries: [unknown, priced], since: .distantPast, pricing: pricing)
 
-        // Unpriceable tokens never enter the displayed totals — they surface only through the
-        // warning triangle, so the tile's tokens and dollars stay coherent.
-        XCTAssertEqual(scan.series.daily, [DailyUsageEntry(date: day, totalTokens: 1500, costUSD: 0.02)])
+        // The unknown model's tokens count, with no cost of their own. The priced row keeps its cost.
+        XCTAssertEqual(scan.series.daily, [DailyUsageEntry(date: day, totalTokens: 1515, costUSD: 0.02)])
         XCTAssertEqual(scan.unknownModelsByDay[day], ["mystery-model"])
-        XCTAssertEqual(scan.modelUsage?.daily.first?.models, [
-            ModelUsageEntry(model: "claude-test-model", totalTokens: 1500, costUSD: 0.02)
-        ])
+        let models = Dictionary(uniqueKeysWithValues: (scan.modelUsage?.daily.first?.models ?? []).map { ($0.model, $0) })
+        XCTAssertEqual(models["claude-test-model"], ModelUsageEntry(model: "claude-test-model", totalTokens: 1500, costUSD: 0.02))
+        XCTAssertEqual(models["mystery-model"]?.totalTokens, 15)
+        XCTAssertNil(models["mystery-model"]?.costUSD)
     }
 
     func testUnpriceableModelsStayUnbackedAndOnlyNamedModelsWarn() {
@@ -326,9 +326,16 @@ final class ClaudeLogUsageScannerTests: XCTestCase {
 
             let scan = ClaudeLogUsageScanner.aggregate(entries: [unpriced], since: .distantPast, pricing: pricing)
 
-            XCTAssertTrue(scan.series.daily.isEmpty)
-            XCTAssertEqual(scan.unknownModelsByDay[day], model.map { [$0] })
-            XCTAssertEqual(scan.modelUsage?.daily ?? [], [])
+            if let model {
+                XCTAssertEqual(scan.series.daily, [DailyUsageEntry(date: day, totalTokens: 15, costUSD: nil)])
+                XCTAssertEqual(scan.unknownModelsByDay[day], [model])
+                XCTAssertEqual(scan.modelUsage?.daily.first?.models.first?.totalTokens, 15)
+                XCTAssertNil(scan.modelUsage?.daily.first?.models.first?.costUSD)
+            } else {
+                XCTAssertTrue(scan.series.daily.isEmpty)
+                XCTAssertNil(scan.unknownModelsByDay[day])
+                XCTAssertEqual(scan.modelUsage?.daily ?? [], [])
+            }
         }
     }
 

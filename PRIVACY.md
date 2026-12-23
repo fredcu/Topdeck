@@ -147,6 +147,10 @@ For each provider you turn on, Topdeck:
   (raw.githubusercontent.com), models.dev, and OpenUsage's price supplement
   (robinebers.github.io). Topdeck downloads them at most once a day while a
   provider refreshes. These requests carry nothing about you or your usage.
+- Reads Antigravity's conversation databases on this Mac and keeps a versioned
+  cache at `~/Library/Application Support/Topdeck/usage/antigravity-scan-cache.json`:
+  each generation's model name, token counts and time, so a cancelled scan can
+  resume. The cache holds no conversation text. Turning Antigravity off deletes it.
 - Reads as far back as the logs go, for the Agents space's Today, 7 Days,
   30 Days and All. For Cline it reads `~/.cline/data/sessions`: only each
   answer's id, time, model and token counts, line by line, never the

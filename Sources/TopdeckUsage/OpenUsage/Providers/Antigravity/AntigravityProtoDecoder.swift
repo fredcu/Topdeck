@@ -13,7 +13,7 @@ enum AntigravityProtoDecoder {
         case bytes([UInt8])
     }
 
-    struct GenerationEvent: Equatable, Sendable {
+    struct GenerationEvent: Codable, Equatable, Sendable {
         /// Field 19, Antigravity's internal model ID (`gemini-3.7-flash-high`, or a placeholder such as
         /// `gemini-pro-default` when the picker is on its default choice).
         var modelID: String?
@@ -104,6 +104,12 @@ enum AntigravityProtoDecoder {
         bytesField(1, in: stepMetadata).flatMap(timestampSeconds(in:))
     }
 
+    /// `steps.metadata` field 20 subfield 3 identifies the owning `gen_metadata.idx`; protobuf omits 0.
+    static func generationOwnerIndex(fromStepMetadata stepMetadata: [UInt8]) -> UInt64? {
+        guard let generation = bytesField(20, in: stepMetadata) else { return nil }
+        return varintField(3, in: generation) ?? 0
+    }
+
     private static func trimmedString(_ number: UInt32, in message: [UInt8]) -> String? {
         bytesField(number, in: message)
             .flatMap { String(bytes: $0, encoding: .utf8) }?
@@ -113,12 +119,16 @@ enum AntigravityProtoDecoder {
 
     /// `gen_metadata.data` wraps its event in field 1: internal model ID 19, display label 21, token
     /// counts 4, and optional timing 9 (whose field 4 is a Timestamp message). Which name to price by is
-    /// the scanner's call; the decoder only extracts. Rows with neither ID nor label that carry only a
-    /// system-prompt count are bookkeeping (prompt-context records), not generations, and produce no
-    /// event. `stepMetadata` is the correlated `steps.metadata` blob, consulted only when the embedded
-    /// timing is missing; it is the sole fallback because file modification times move on every write.
-    /// With neither timestamp the event is dropped rather than assigned to a day.
-    static func generationEvent(from blob: [UInt8], stepMetadata: [UInt8]? = nil) -> GenerationEvent? {
+    /// the scanner's call; the decoder only extracts. Rows whose only nonzero count is the system prompt
+    /// are bookkeeping, even when they carry a model name or label. `stepTimestampSeconds` is the time of
+    /// the type-15 step that owns this generation; `stepMetadata` is the legacy blob, consulted only when
+    /// that time was not resolved separately. With neither timestamp the event is dropped rather than
+    /// assigned to a day.
+    static func generationEvent(
+        from blob: [UInt8],
+        stepMetadata: [UInt8]? = nil,
+        stepTimestampSeconds: Int64? = nil
+    ) -> GenerationEvent? {
         guard let wrapped = bytesField(1, in: blob) else { return nil }
 
         let modelID = trimmedString(19, in: wrapped)
@@ -134,15 +144,13 @@ enum AntigravityProtoDecoder {
 
         let billableInputTokens = systemPromptTokens.addingReportingOverflow(inputTokens)
         let generated = inputTokens != 0 || outputTokens != 0 || cacheReadTokens != 0
-        guard !billableInputTokens.overflow,
-              modelID != nil || label != nil || generated,
-              generated || billableInputTokens.partialValue != 0
-        else { return nil }
+        guard !billableInputTokens.overflow, generated else { return nil }
 
         let embeddedTimestamp = bytesField(9, in: wrapped)
             .flatMap { bytesField(4, in: $0) }
             .flatMap(timestampSeconds(in:))
-        guard let timestampSeconds = embeddedTimestamp ?? stepMetadata.flatMap(timestamp(fromStepMetadata:))
+        guard let timestampSeconds = embeddedTimestamp ?? stepTimestampSeconds
+            ?? stepMetadata.flatMap(timestamp(fromStepMetadata:))
         else { return nil }
 
         return GenerationEvent(

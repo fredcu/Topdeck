@@ -641,11 +641,9 @@ actor ClaudeLogUsageScanner {
     /// Bucket deduplicated entries into local calendar days. Cost mode "auto": a line's `costUSD`
     /// when present, else tokens priced through `pricing`.
     ///
-    /// Entries that can't be priced (an unknown model, or unattributed tokens with no carried cost)
-    /// are excluded from every displayed total — tokens, dollars, the trend, and the model breakdown —
-    /// because mixing measured tokens with unpriceable ones makes the figures incoherent. An unknown
-    /// model's name lands in `unknownModelsByDay` (the tile's warning triangle), the only place
-    /// unpriceable usage surfaces.
+    /// A named model with no known price still counts its tokens, with no cost, and stays in
+    /// `unknownModelsByDay` (the tile's warning triangle). Tokens with no model name and no carried
+    /// cost stay out: there is nothing to attribute them to.
     static func aggregate(entries: [Entry], since: Date, pricing: ModelPricing) -> LogUsageScan {
         var accumulator = DailyUsageAccumulator()
 
@@ -663,7 +661,7 @@ actor ClaudeLogUsageScanner {
                 cost = estimated
             } else {
                 if let model = trimmedModel, entry.tokens.totalTokens > 0 {
-                    accumulator.addUnknownModel(day: day, model: model)
+                    accumulator.addUnpriced(day: day, tokens: entry.tokens.totalTokens, model: model)
                 }
                 continue
             }

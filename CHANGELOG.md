@@ -5,6 +5,7 @@
 - A click on Mac's Battery card opens a Power screen: a diagram of how the adapter's power is split between the Mac and the battery, or what the battery gives on its own, and the battery's power over the last minute.
 - Mac's Battery card shows the battery's power as it charges ("+26 W") or drains ("−12 W"), and turns it amber when the adapter gives less than the Mac uses. A sensor that fails once is asked again, so the readings come back after the Mac wakes.
 - Now's settings list the Mac's calendars by account, and you choose which ones Topdeck shows (holidays, birthdays and subscribed calendars can be left out); all show to begin with, and one added later shows too.
+- Antigravity dates a generation from the step that owns it, skips rows that only count the system prompt, and keeps a local scan cache so a cancelled read can resume. A model with no known price still counts its tokens, with no cost.
 - Antigravity shows both of its quota pools: with the `agy` CLI installed, Topdeck reads its read-only `/usage` report (accepted only when it shows no model ran), and otherwise asks Google for the quota summary before any partial per-model data.
 - Agents shows every quota pool of a tool, not only the first 5h and week: Antigravity's Claude pool and Codex's Spark pool each get their own rows under their name.
 - Now's weather column gives the place its own line, so a long name is no longer cut short; with nothing playing it fills the space under the hours with as many days as fit, and Apple's mark is a small footnote at the bottom right.

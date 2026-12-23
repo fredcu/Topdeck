@@ -160,7 +160,8 @@ final class ModelPricingStoreTests: XCTestCase {
         let recalculated = CodexLogUsageScanner.aggregate(
             events: [event], since: .distantPast, pricing: refreshed, fallbackModel: reference
         )
-        XCTAssertTrue(recalculated.series.daily.isEmpty)
+        XCTAssertEqual(recalculated.series.daily.first?.totalTokens, 1_100)
+        XCTAssertNil(recalculated.series.daily.first?.costUSD)
         XCTAssertNil(recalculated.fallbackPricingModelsByDay)
         XCTAssertEqual(recalculated.unknownModelsByDay, estimated.unknownModelsByDay)
     }

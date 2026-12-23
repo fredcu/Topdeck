@@ -223,7 +223,8 @@ final class AntigravityDbUsageScannerTests: XCTestCase {
 
         let result = await scanner.scan(now: now, pricing: pricing)
         let scan = try XCTUnwrap(result)
-        XCTAssertTrue(scan.series.daily.isEmpty)
+        XCTAssertEqual(scan.series.daily.first?.totalTokens, 300)
+        XCTAssertNil(scan.series.daily.first?.costUSD)
         XCTAssertEqual(
             Set(scan.unknownModelsByDay.values.flatMap { $0 }),
             ["gemini-9-mystery", AntigravityDbUsageScanner.unknownModel]
@@ -291,6 +292,82 @@ final class AntigravityDbUsageScannerTests: XCTestCase {
         XCTAssertNil(cancelled)
     }
 
+    func testOversizedBlobUnder16MBIsReadOnRetry() async throws {
+        let fixture = try makeDatabaseDirectory()
+        let timestamp = UInt64(now.timeIntervalSince1970) - 3_600
+        let blob = antigravityGenerationBlob(model: "gemini-3.6-flash", input: 10, output: 5, timestamp: timestamp)
+        let sqlite = AntigravityFakeSQLite(rowsByPath: [fixture.paths[0]: [
+            .init(index: 0, blob: blob, oversized: true),
+        ]])
+        let scanner = AntigravityDbUsageScanner(sqlite: sqlite, conversationsDirectories: { [fixture.url.path] })
+
+        let result = await scanner.scan(now: now, pricing: pricing)
+        let scan = try XCTUnwrap(result)
+        XCTAssertEqual(scan.series.daily.first?.totalTokens, 15)
+        XCTAssertEqual(sqlite.queriedCursors, [-1, -1])
+    }
+
+    func testPersistedCacheSkipsQueriesAndHoldsNoConversationText() async throws {
+        let fixture = try makeDatabaseDirectory()
+        let cache = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).json")
+        addTeardownBlock { try? FileManager.default.removeItem(at: cache) }
+        let timestamp = UInt64(now.timeIntervalSince1970) - 3_600
+        var blob = antigravityGenerationBlob(model: "gemini-3.6-flash", input: 10, output: 5, timestamp: timestamp)
+        blob += Array("SECRET-CONVERSATION-TEXT".utf8)
+        let sqlite = AntigravityFakeSQLite(rowsByPath: [fixture.paths[0]: [.init(index: 0, blob: blob)]])
+        let directory = fixture.url.path
+        let directories: @Sendable () throws -> [String] = { [directory] in [directory] }
+        let first = AntigravityDbUsageScanner(sqlite: sqlite, conversationsDirectories: directories, cacheURL: cache)
+
+        let firstResult = await first.scan(now: now, pricing: pricing)
+        _ = try XCTUnwrap(firstResult)
+        let queries = sqlite.queriedCursors.count
+        let stored = try String(contentsOf: cache, encoding: .utf8)
+        XCTAssertFalse(stored.contains("SECRET-CONVERSATION-TEXT"))
+
+        let second = AntigravityDbUsageScanner(sqlite: sqlite, conversationsDirectories: directories, cacheURL: cache)
+        let secondResult = await second.scan(now: now, pricing: pricing)
+        let again = try XCTUnwrap(secondResult)
+        XCTAssertEqual(again.series.daily.first?.totalTokens, 15)
+        XCTAssertEqual(sqlite.queriedCursors.count, queries, "an unchanged database is served from the cache")
+
+        await second.forgetCache()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: cache.path))
+        let third = AntigravityDbUsageScanner(sqlite: sqlite, conversationsDirectories: directories, cacheURL: cache)
+        let thirdResult = await third.scan(now: now, pricing: pricing)
+        _ = try XCTUnwrap(thirdResult)
+        XCTAssertGreaterThan(sqlite.queriedCursors.count, queries)
+    }
+
+    func testCancelledScanResumesFromTheLastIndex() async throws {
+        let fixture = try makeDatabaseDirectory()
+        let cache = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).json")
+        addTeardownBlock { try? FileManager.default.removeItem(at: cache) }
+        let timestamp = UInt64(now.timeIntervalSince1970) - 3_600
+        let blob = antigravityGenerationBlob(model: "gemini-3.6-flash", input: 10, output: 5, timestamp: timestamp)
+        let rowCount = AntigravityDbUsageScanner.batchSize + 2
+        let rows = (0..<rowCount).map { AntigravityFixtureRow(index: $0, blob: blob) }
+        let sqlite = AntigravityFakeSQLite(
+            rowsByPath: [fixture.paths[0]: rows], cancelAfterBatches: 1
+        )
+        let directory = fixture.url.path
+        let directories: @Sendable () throws -> [String] = { [directory] in [directory] }
+        let (fixedNow, fixedPricing) = (now, pricing)
+        let interrupted = AntigravityDbUsageScanner(
+            sqlite: sqlite, conversationsDirectories: directories, cacheURL: cache
+        )
+        let partial = await Task { await interrupted.scan(now: fixedNow, pricing: fixedPricing) }.value
+        XCTAssertNil(partial)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: cache.path))
+
+        sqlite.cancelAfterBatches = nil
+        let resumed = AntigravityDbUsageScanner(sqlite: sqlite, conversationsDirectories: directories, cacheURL: cache)
+        let resumedResult = await resumed.scan(now: now, pricing: pricing)
+        let scan = try XCTUnwrap(resumedResult)
+        XCTAssertEqual(scan.series.daily.first?.totalTokens, rowCount * 15)
+        XCTAssertEqual(sqlite.queriedCursors.last, AntigravityDbUsageScanner.batchSize - 1)
+    }
+
     func testBatchSQLBoundsRowsAndSkipsOversizedBlobsBeforeHexExpansion() {
         let sql = AntigravityDbUsageScanner.dataSQL(after: 42)
 
@@ -300,11 +377,19 @@ final class AntigravityDbUsageScannerTests: XCTestCase {
         XCTAssertTrue(sql.contains("LIMIT \(AntigravityDbUsageScanner.batchSize)"))
         XCTAssertTrue(sql.contains("length(g.data) <= \(limit)"))
         XCTAssertTrue(sql.contains("THEN hex(g.data) ELSE NULL"))
-        XCTAssertTrue(sql.contains("length(metadata) <= \(limit) THEN hex(metadata) ELSE NULL END FROM steps WHERE idx = g.idx"))
+        XCTAssertFalse(sql.contains("steps"))
 
-        let legacySQL = AntigravityDbUsageScanner.dataSQL(after: 42, includeSteps: false)
-        XCTAssertTrue(legacySQL.contains("THEN hex(g.data) ELSE NULL END))"))
-        XCTAssertFalse(legacySQL.contains("steps"))
+        let stepSQL = AntigravityDbUsageScanner.stepMetadataSQL(after: 42)
+        XCTAssertTrue(stepSQL.contains("WHERE step_type = 15 AND idx > 42"))
+        XCTAssertTrue(stepSQL.contains("LIMIT \(AntigravityDbUsageScanner.batchSize)"))
+        XCTAssertTrue(
+            AntigravityDbUsageScanner.stepMetadataSQL(
+                at: 10, metadataBlobLimit: AntigravityDbUsageScanner.maximumRetriedBlobBytes
+            ).contains("length(s.metadata) <= \(AntigravityDbUsageScanner.maximumRetriedBlobBytes)"))
+        XCTAssertTrue(
+            AntigravityDbUsageScanner.dataSQL(
+                after: 42, generationBlobLimit: AntigravityDbUsageScanner.maximumRetriedBlobBytes, batchLimit: 1
+            ).contains("LIMIT 1"))
     }
 
     @MainActor

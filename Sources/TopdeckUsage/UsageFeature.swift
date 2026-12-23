@@ -212,6 +212,13 @@ public final class UsageFeature: NotchFeature {
             errorCategories[providerID] = nil
             retryAfter[providerID] = nil
             saveCache()
+            if providerID == "antigravity" {
+                if let scanner = runtimes?.compactMap({ $0 as? AntigravityProvider }).first?.dbUsageScanner {
+                    Task { await scanner.forgetCache() }
+                } else if runtimes == nil {
+                    AntigravityDbUsageScanner.deleteDefaultCache()
+                }
+            }
         }
         schedule()
     }

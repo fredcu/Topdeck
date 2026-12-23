@@ -54,7 +54,8 @@ extension CodexLogUsageScanner {
             var appliesCodexFastTier = resolution.isFastAlias ? resolution.hasBaseRates : event.isFast
             var usedFallback: String?
             // A reference can estimate the cost without making the model's own price known.
-            // Keep the existing warning independently of whether an estimate can be included.
+            // Keep the warning independently of whether an estimate can be included. With no
+            // estimate the tokens still count, and the day has no cost.
             if resolvedRates == nil, event.total > 0 {
                 accumulator.addUnknownModel(day: day, model: model)
             }
@@ -64,7 +65,12 @@ extension CodexLogUsageScanner {
                 appliesCodexFastTier = resolution.isFastAlias || event.isFast
                 usedFallback = fallbackModel
             }
-            guard let rates = resolvedRates else { continue }
+            guard let rates = resolvedRates else {
+                if event.total > 0 {
+                    accumulator.addUnpriced(day: day, tokens: event.total, model: model)
+                }
+                continue
+            }
             let eventCost = cost(rates: rates, event: event, model: rateModel, fastTier: appliesCodexFastTier)
             accumulator.add(
                 day: day, tokens: event.total, cost: eventCost, model: model,

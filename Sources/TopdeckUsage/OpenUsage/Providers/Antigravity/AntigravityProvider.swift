@@ -34,7 +34,8 @@ final class AntigravityProvider: ProviderRuntime {
         authStore: AntigravityAuthStore = AntigravityAuthStore(),
         usageClient: AntigravityUsageClient = AntigravityUsageClient(),
         discovery: LanguageServerDiscovery = LanguageServerDiscovery(),
-        dbUsageScanner: AntigravityDbUsageScanner = AntigravityDbUsageScanner(),
+        dbUsageScanner: AntigravityDbUsageScanner = AntigravityDbUsageScanner(
+            cacheURL: AntigravityDbUsageScanner.defaultCacheURL),
         now: @escaping @Sendable () -> Date = Date.init,
         pricing: @escaping @Sendable () async -> ModelPricing = { await ModelPricingStore.shared.current() }
     ) {

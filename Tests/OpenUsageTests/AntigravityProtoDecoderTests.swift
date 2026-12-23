@@ -70,24 +70,48 @@ final class AntigravityProtoDecoderTests: XCTestCase {
 
     func testModelCandidatesPreferLabelsForPlaceholdersAndFoldTieredIDs() {
         typealias Scanner = AntigravityDbUsageScanner
-        XCTAssertEqual(Scanner.modelCandidates(id: "gemini-default", label: "Gemini 3.5 Flash (Low)"), ["Gemini 3.5 Flash (Low)", "gemini-default"])
+        XCTAssertEqual(
+            Scanner.modelCandidates(id: "gemini-default", label: "Gemini 3.5 Flash (Low)"),
+            ["gemini-3.5-flash", "Gemini 3.5 Flash (Low)", "gemini-default"])
         XCTAssertEqual(Scanner.modelCandidates(id: "gemini-pro-default", label: nil), ["gemini-pro-default"])
-        XCTAssertEqual(Scanner.modelCandidates(id: nil, label: "Claude Opus 4.6 (Thinking)"), ["Claude Opus 4.6 (Thinking)"])
-        XCTAssertEqual(Scanner.modelCandidates(id: "gemini-3.7-flash-high", label: "Gemini 3.7 Flash (High)"), ["gemini-3.7-flash-high", "Gemini 3.7 Flash (High)"])
-        XCTAssertEqual(Scanner.modelCandidates(id: "gemini-3.7-flash-tiered", label: nil), ["gemini-3.7-flash"])
+        XCTAssertEqual(
+            Scanner.modelCandidates(id: nil, label: "Claude Opus 4.6 (Thinking)"),
+            ["claude-opus-4.6", "Claude Opus 4.6 (Thinking)"])
+        XCTAssertEqual(
+            Scanner.modelCandidates(id: "gemini-3.7-flash-high", label: "Gemini 3.7 Flash (High)"),
+            ["gemini-3.7-flash-high", "gemini-3.7-flash", "Gemini 3.7 Flash (High)"])
+        XCTAssertEqual(
+            Scanner.modelCandidates(id: "gemini-3.7-flash-tiered", label: nil),
+            ["gemini-3.7-flash", "gemini-3.7-flash-tiered"])
+        XCTAssertEqual(
+            Scanner.modelCandidates(id: "gemini-3.7-flash-tiered-high", label: nil),
+            ["gemini-3.7-flash", "gemini-3.7-flash-tiered-high"])
         XCTAssertEqual(Scanner.modelCandidates(id: nil, label: nil), [])
     }
 
-    func testSystemPromptOnlyRowsWithoutAnyModelAreBookkeepingNotGenerations() {
+    func testSystemPromptOnlyRowsAreBookkeepingEvenWithAModelName() {
         let bookkeeping = antigravityGenerationBlob(model: nil, input: 0, output: 0, systemPrompt: 1_298, timestamp: 1_800_000_000)
         let labelled = antigravityGenerationBlob(
             model: nil, input: 0, output: 0, systemPrompt: 1_298, label: "Gemini 3.1 Pro (Low)", timestamp: 1_800_000_000
         )
         let named = antigravityGenerationBlob(model: "gemini-3.6-flash", input: 0, output: 0, systemPrompt: 1_298, timestamp: 1_800_000_000)
+        let generated = antigravityGenerationBlob(
+            model: "gemini-3.6-flash", input: 10, output: 0, systemPrompt: 1_298, timestamp: 1_800_000_000
+        )
 
         XCTAssertNil(AntigravityProtoDecoder.generationEvent(from: bookkeeping))
-        XCTAssertEqual(AntigravityProtoDecoder.generationEvent(from: labelled)?.inputTokens, 1_298)
-        XCTAssertEqual(AntigravityProtoDecoder.generationEvent(from: named)?.inputTokens, 1_298)
+        XCTAssertNil(AntigravityProtoDecoder.generationEvent(from: labelled))
+        XCTAssertNil(AntigravityProtoDecoder.generationEvent(from: named))
+        XCTAssertEqual(AntigravityProtoDecoder.generationEvent(from: generated)?.inputTokens, 1_308)
+    }
+
+    func testStepMetadataOwnerIndexIsField20Subfield3() {
+        let owned = antigravityStepMetadata(timestamp: 1_800_000_000, ownerIndex: 4)
+        XCTAssertEqual(AntigravityProtoDecoder.generationOwnerIndex(fromStepMetadata: owned), 4)
+        XCTAssertEqual(AntigravityProtoDecoder.timestamp(fromStepMetadata: owned), 1_800_000_000)
+        let omittedZero = antigravityStepMetadata(timestamp: 1_800_000_000, ownerIndex: 0)
+        XCTAssertEqual(AntigravityProtoDecoder.generationOwnerIndex(fromStepMetadata: omittedZero), 0)
+        XCTAssertNil(AntigravityProtoDecoder.generationOwnerIndex(fromStepMetadata: antigravityStepMetadata(timestamp: 1)))
     }
 
     func testExtractsStepMetadataTimestamp() {

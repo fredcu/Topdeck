@@ -68,8 +68,13 @@ func antigravityHex(_ bytes: [UInt8]) -> String {
 }
 
 /// `steps.metadata`: field 1 is a Timestamp message whose field 1 is seconds.
-func antigravityStepMetadata(timestamp: UInt64) -> [UInt8] {
-    antigravityBytesField(1, antigravityVarintField(1, timestamp))
+/// Field 20 subfield 3, when present, is the owning `gen_metadata.idx`.
+func antigravityStepMetadata(timestamp: UInt64, ownerIndex: UInt64? = nil) -> [UInt8] {
+    var bytes = antigravityBytesField(1, antigravityVarintField(1, timestamp))
+    if let ownerIndex {
+        bytes += antigravityBytesField(20, antigravityVarintField(3, ownerIndex))
+    }
+    return bytes
 }
 
 func antigravityGenerationBlob(
@@ -105,6 +110,8 @@ func antigravityGenerationBlob(
 struct AntigravityFixtureRow: Sendable {
     var index: Int
     var blob: [UInt8]?
+    /// When set, the first (1 MB) read returns no hex and the 16 MB retry returns `blob`.
+    var oversized = false
 }
 
 final class AntigravityFakeSQLite: SQLiteAccessing, @unchecked Sendable {
@@ -113,11 +120,19 @@ final class AntigravityFakeSQLite: SQLiteAccessing, @unchecked Sendable {
     private var cursors: [Int] = []
     let failingPaths: Set<String>
     let cancellingPath: String?
+    /// Cancels the current task once this many generation batches have been returned.
+    var cancelAfterBatches: Int?
 
-    init(rowsByPath: [String: [AntigravityFixtureRow]] = [:], failingPaths: Set<String> = [], cancellingPath: String? = nil) {
+    init(
+        rowsByPath: [String: [AntigravityFixtureRow]] = [:],
+        failingPaths: Set<String> = [],
+        cancellingPath: String? = nil,
+        cancelAfterBatches: Int? = nil
+    ) {
         self.rowsByPath = rowsByPath
         self.failingPaths = failingPaths
         self.cancellingPath = cancellingPath
+        self.cancelAfterBatches = cancelAfterBatches
     }
 
     func queryValue(path: String, sql: String) throws -> String? {
@@ -128,7 +143,9 @@ final class AntigravityFakeSQLite: SQLiteAccessing, @unchecked Sendable {
             throw SQLiteError.queryFailed("database locked")
         }
         if path == cancellingPath { withUnsafeCurrentTask { $0?.cancel() } }
-        if sql == AntigravityDbUsageScanner.stepMetadataProbeSQL { return nil }
+        if sql == AntigravityDbUsageScanner.stepMetadataProbeSQL
+            || sql == AntigravityDbUsageScanner.stepTypeProbeSQL { return nil }
+        if sql.contains("FROM steps") { return "[]" }
         let marker = "WHERE idx > "
         guard let markerRange = sql.range(of: marker),
               let cursor = Int(sql[markerRange.upperBound...].split(whereSeparator: \.isWhitespace).first ?? "")
@@ -136,13 +153,16 @@ final class AntigravityFakeSQLite: SQLiteAccessing, @unchecked Sendable {
             throw SQLiteError.queryFailed("missing batch cursor")
         }
         cursors.append(cursor)
+        if cancelAfterBatches == cursors.count { withUnsafeCurrentTask { $0?.cancel() } }
 
+        let retrying = sql.contains("\(AntigravityDbUsageScanner.maximumRetriedBlobBytes)")
+        let batch = sql.contains("LIMIT 1") ? 1 : AntigravityDbUsageScanner.batchSize
         let rows: [[String: Any]] = rowsByPath[path, default: []]
             .filter { $0.index > cursor }
             .sorted { $0.index < $1.index }
-            .prefix(AntigravityDbUsageScanner.batchSize)
+            .prefix(batch)
             .map { row in
-                let value: Any = row.blob.map(antigravityHex) ?? NSNull()
+                let value: Any = (row.blob.flatMap { blob in (!row.oversized || retrying) ? antigravityHex(blob) : nil } as Any?) ?? NSNull()
                 return ["index": row.index, "hex": value]
             }
 

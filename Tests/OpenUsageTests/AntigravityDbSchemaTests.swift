@@ -183,8 +183,8 @@ final class AntigravityDbSchemaTests: XCTestCase {
 
         let stepHex = antigravityHex(antigravityStepMetadata(timestamp: timestamp))
         try sqlite.execute(path: fixture.path, sql: """
-            CREATE TABLE steps (idx INTEGER PRIMARY KEY, metadata BLOB);
-            INSERT INTO steps (idx, metadata) VALUES (0, X'\(stepHex)');
+            CREATE TABLE steps (idx INTEGER PRIMARY KEY, step_type INTEGER NOT NULL, metadata BLOB);
+            INSERT INTO steps (idx, step_type, metadata) VALUES (0, 15, X'\(stepHex)');
             """)
 
         let scan = await scanner.scan(now: now, pricing: pricing)
@@ -212,5 +212,35 @@ final class AntigravityDbSchemaTests: XCTestCase {
             sqlite: sqlite, conversationsDirectories: { [fixture.url.path] }
         ).scan(now: now, pricing: pricing)
         XCTAssertEqual(try XCTUnwrap(scan).series.daily.first?.totalTokens, 15)
+    }
+
+    /// The generation's idx and the step's idx differ. Matching `steps.idx = gen_metadata.idx` would
+    /// date the row from the type-14 step on the wrong day. The type-15 step names the owner in field 20.3.
+    func testGenerationTimeFollowsTheOwningStepNotTheSharedIndex() async throws {
+        let fixture = try makeDatabaseDirectory()
+        let sqlite = SQLiteCLIAccessor()
+        let right = UInt64(now.timeIntervalSince1970) - 3_600
+        let wrong = UInt64(now.timeIntervalSince1970) - 10 * 86_400
+        let blob = antigravityHex(antigravityGenerationBlob(model: "gemini-3.6-flash", input: 10, output: 5, timestamp: nil))
+        let wrongStep = antigravityHex(antigravityStepMetadata(timestamp: wrong))
+        let rightStep = antigravityHex(antigravityStepMetadata(timestamp: right, ownerIndex: 4))
+        try sqlite.execute(path: fixture.path, sql: """
+            CREATE TABLE gen_metadata (idx INTEGER PRIMARY KEY, data BLOB);
+            CREATE TABLE steps (idx INTEGER PRIMARY KEY, step_type INTEGER NOT NULL, metadata BLOB);
+            INSERT INTO gen_metadata (idx, data) VALUES (4, X'\(blob)');
+            INSERT INTO steps (idx, step_type, metadata) VALUES
+                (4, 14, X'\(wrongStep)'),
+                (9, 15, X'\(rightStep)');
+            """)
+
+        let result = await AntigravityDbUsageScanner(
+            sqlite: sqlite, conversationsDirectories: { [fixture.url.path] }
+        ).scan(now: now, pricing: pricing)
+        let scan = try XCTUnwrap(result)
+        let expectedDay = DailyUsageAccumulator.dayKey(from: Date(timeIntervalSince1970: TimeInterval(right)))
+        let wrongDay = DailyUsageAccumulator.dayKey(from: Date(timeIntervalSince1970: TimeInterval(wrong)))
+        XCTAssertEqual(scan.series.daily.map(\.date), [expectedDay])
+        XCTAssertNotEqual(expectedDay, wrongDay)
+        XCTAssertEqual(scan.series.daily.first?.totalTokens, 15)
     }
 }

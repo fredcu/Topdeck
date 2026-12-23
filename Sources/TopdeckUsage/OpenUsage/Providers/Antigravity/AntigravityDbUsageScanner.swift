@@ -12,22 +12,35 @@ import Foundation
 /// Antigravity sessions can contain generation blobs hundreds of megabytes in size.
 actor AntigravityDbUsageScanner {
     static let maximumBlobBytes = 1_048_576
+    static let maximumRetriedBlobBytes = 16_777_216
     static let batchSize = 8
+
+    /// Versioned scan cache under Topdeck's Application Support. It stores model names, token counts
+    /// and timestamps, never conversation text.
+    static var defaultCacheURL: URL {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("Topdeck/usage/antigravity-scan-cache.json")
+    }
 
     private let sqlite: SQLiteAccessing
     private let conversationsDirectories: @Sendable () throws -> [String]
+    private let cacheURL: URL?
     private let readFailureReporter: UsageLogReadFailureReporter
     private let oversizedBlobReporter: UsageLogReadFailureReporter
     private var scanCache: [String: CachedDatabase] = [:]
+    private var didLoadCache = false
+    private var cacheNeedsPersistence = false
 
     init(
         sqlite: SQLiteAccessing = SQLiteCLIAccessor(),
         conversationsDirectories: @escaping @Sendable () throws -> [String] = AntigravityDbUsageScanner.defaultConversationsDirectories,
+        cacheURL: URL? = nil,
         readFailureWarning: UsageLogReadFailureReporter.Warning? = nil,
         oversizedBlobWarning: UsageLogReadFailureReporter.Warning? = nil
     ) {
         self.sqlite = sqlite
         self.conversationsDirectories = conversationsDirectories
+        self.cacheURL = cacheURL
         self.readFailureReporter = UsageLogReadFailureReporter(
             logTag: LogTag.plugin("antigravity"),
             warning: readFailureWarning
@@ -64,7 +77,23 @@ actor AntigravityDbUsageScanner {
             .map { geminiHome.trimmingTrailingSlashes + "/" + $0 + "/conversations" }
     }
 
+    /// Deletes the on-disk cache. Used when Antigravity is turned off before a scanner exists.
+    static func deleteDefaultCache() {
+        try? FileManager.default.removeItem(at: defaultCacheURL)
+    }
+
+    /// Drops the in-memory scan and the cache file. Turning the provider off calls this.
+    func forgetCache() {
+        scanCache = [:]
+        didLoadCache = true
+        cacheNeedsPersistence = false
+        if let cacheURL {
+            try? FileManager.default.removeItem(at: cacheURL)
+        }
+    }
+
     func scan(daysBack: Int = 30, now: Date = Date(), pricing: ModelPricing) async -> LogUsageScan? {
+        loadCacheIfNeeded()
         var failingPaths: [String: String] = [:]
         var directories: [String] = []
         do {
@@ -80,18 +109,39 @@ actor AntigravityDbUsageScanner {
         let since = JSONLScanning.sinceDate(daysBack: daysBack, now: now)
         // The home listing is checked every scan, so a remembered listing failure clears once it recovers.
         let checkedPaths = Set(paths).union(directories).union([Self.geminiHome])
-        scanCache = scanCache.filter {
+        let retainedCache = scanCache.filter {
             checkedPaths.contains($0.key) && $0.value.fingerprint.latestModification >= since
         }
+        var cacheChanged = retainedCache.count != scanCache.count
+        scanCache = retainedCache
+        for path in Array(scanCache.keys) {
+            guard var cached = scanCache[path] else { continue }
+            let eventCount = cached.events.count
+            cached.events.removeAll {
+                Date(timeIntervalSince1970: TimeInterval($0.timestampSeconds)) < since
+            }
+            if cached.events.count != eventCount {
+                cached.windowStart = max(cached.windowStart, since)
+                scanCache[path] = cached
+                cacheChanged = true
+            }
+        }
+        if cacheChanged { cacheNeedsPersistence = true }
 
         var accumulator = DailyUsageAccumulator()
         var oversizedPaths: Set<String> = []
 
         for path in paths {
-            guard !Task.isCancelled else { return nil }
+            guard !Task.isCancelled else {
+                persistCacheIfNeeded()
+                return nil
+            }
             do {
                 let cached = try cachedDatabase(path: path, since: since)
-                guard !Task.isCancelled else { return nil }
+                guard !Task.isCancelled else {
+                    persistCacheIfNeeded()
+                    return nil
+                }
                 guard let cached else { continue }
                 for event in cached.events {
                     Self.accumulate(event, since: since, pricing: pricing, into: &accumulator)
@@ -120,27 +170,84 @@ actor AntigravityDbUsageScanner {
             AppLog.warn(LogTag.plugin("antigravity"), "generation records larger than \(Self.maximumBlobBytes) bytes skipped in \(path)")
         }
 
+        persistCacheIfNeeded()
         let result = accumulator.build()
         return result.series.daily.isEmpty && result.unknownModelsByDay.isEmpty ? nil : result
     }
 
+    private func loadCacheIfNeeded() {
+        guard !didLoadCache else { return }
+        didLoadCache = true
+        guard let cacheURL, let data = try? Data(contentsOf: cacheURL),
+              let persisted = try? JSONDecoder().decode(PersistedScanCache.self, from: data),
+              persisted.version == PersistedScanCache.currentVersion
+        else { return }
+        scanCache = persisted.databases
+    }
+
+    private func persistCacheIfNeeded() {
+        guard cacheNeedsPersistence else { return }
+        guard let cacheURL else {
+            cacheNeedsPersistence = false
+            return
+        }
+        do {
+            try FileManager.default.createDirectory(
+                at: cacheURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+            let data = try JSONEncoder().encode(PersistedScanCache(databases: scanCache))
+            try data.write(to: cacheURL, options: .atomic)
+            cacheNeedsPersistence = false
+        } catch {
+            AppLog.warn(LogTag.plugin("antigravity"), "scan cache write failed: \(error.localizedDescription)")
+        }
+    }
+
     /// `CASE` prevents SQLite from expanding oversized blobs, while the inner `LIMIT` bounds the
     /// maximum hex payload returned by any subprocess to roughly `batchSize * maximumBlobBytes * 2`.
-    /// Modern Antigravity conversation DBs omit timestamps from `gen_metadata.data` and record them
-    /// in `steps.metadata`, correlated by `idx`; `includeSteps: false` serves databases without that table.
-    static func dataSQL(after index: Int, includeSteps: Bool = true) -> String {
-        let stepColumn = includeSteps
-            ? ",\n    'step_hex', (SELECT CASE WHEN length(metadata) <= \(maximumBlobBytes) THEN hex(metadata) ELSE NULL END FROM steps WHERE idx = g.idx)"
-            : ""
-        return """
+    /// Generation time comes from type-15 steps, not from a join on `idx`.
+    static func dataSQL(
+        after index: Int,
+        generationBlobLimit: Int = maximumBlobBytes,
+        batchLimit: Int = batchSize
+    ) -> String {
+        """
         SELECT json_group_array(json_object('index', g.idx, 'hex',
-            CASE WHEN length(g.data) <= \(maximumBlobBytes) THEN hex(g.data) ELSE NULL END\(stepColumn)))
+            CASE WHEN length(g.data) <= \(generationBlobLimit) THEN hex(g.data) ELSE NULL END))
         FROM (
             SELECT idx, data FROM gen_metadata
             WHERE idx > \(index) AND data IS NOT NULL
             ORDER BY idx
-            LIMIT \(batchSize)
+            LIMIT \(batchLimit)
         ) g
+        """
+    }
+
+    static func stepMetadataSQL(
+        after index: Int,
+        metadataBlobLimit: Int = maximumBlobBytes,
+        batchLimit: Int = batchSize
+    ) -> String {
+        """
+        SELECT json_group_array(json_object('index', s.idx,
+            'hex', CASE WHEN length(s.metadata) <= \(metadataBlobLimit) THEN hex(s.metadata) ELSE NULL END))
+        FROM (
+            SELECT idx, metadata FROM steps
+            WHERE step_type = 15 AND idx > \(index)
+            ORDER BY idx
+            LIMIT \(batchLimit)
+        ) s
+        """
+    }
+
+    static func stepMetadataSQL(at index: Int, metadataBlobLimit: Int = maximumBlobBytes) -> String {
+        """
+        SELECT json_group_array(json_object('index', s.idx,
+            'hex', CASE WHEN length(s.metadata) <= \(metadataBlobLimit) THEN hex(s.metadata) ELSE NULL END))
+        FROM (
+            SELECT idx, metadata FROM steps
+            WHERE step_type = 15 AND idx = \(index)
+            LIMIT 1
+        ) s
         """
     }
 
@@ -148,11 +255,16 @@ actor AntigravityDbUsageScanner {
     /// data query fail with "no such column" and strand the whole database as unreadable.
     static let stepMetadataProbeSQL = "SELECT 1 FROM pragma_table_info('steps') WHERE name = 'metadata'"
 
+    /// Type-15 steps are the only ones that date a generation. A `steps` table without `step_type`
+    /// is the older shape and is read as having no step timestamps.
+    static let stepTypeProbeSQL = "SELECT 1 FROM pragma_table_info('steps') WHERE name = 'step_type'"
+
     private func cachedDatabase(path: String, since: Date) throws -> CachedDatabase? {
         let fingerprint = try DatabaseFingerprint(path: path)
         guard fingerprint.latestModification >= since else { return nil }
 
-        if let cached = scanCache[path], cached.fingerprint == fingerprint, cached.windowStart <= since {
+        if let cached = scanCache[path], cached.isComplete, cached.fingerprint == fingerprint,
+           cached.windowStart <= since {
             return cached
         }
 
@@ -170,9 +282,16 @@ actor AntigravityDbUsageScanner {
         refreshed.events.removeAll {
             Date(timeIntervalSince1970: TimeInterval($0.timestampSeconds)) < since
         }
-        try readDatabase(path: path, since: since, into: &refreshed)
-        guard !Task.isCancelled else { return nil }
+        do {
+            try readDatabase(path: path, since: since, into: &refreshed)
+        } catch {
+            refreshed.isComplete = false
+            scanCache[path] = refreshed
+            cacheNeedsPersistence = true
+            throw error
+        }
         scanCache[path] = refreshed
+        cacheNeedsPersistence = true
         return refreshed
     }
 
@@ -181,17 +300,26 @@ actor AntigravityDbUsageScanner {
         // them later is not read with the legacy query until the app restarts. Rows already dropped for
         // having no timestamp are re-read, since they can now be dated.
         if cached.hasStepMetadata != true {
-            let hasStepMetadata = try sqlite.queryValue(path: path, sql: Self.stepMetadataProbeSQL) != nil
+            let hasMetadata = try sqlite.queryValue(path: path, sql: Self.stepMetadataProbeSQL) != nil
+            let hasStepType = try sqlite.queryValue(path: path, sql: Self.stepTypeProbeSQL) != nil
+            let hasStepMetadata = hasMetadata && hasStepType
             if hasStepMetadata, cached.hasStepMetadata == false {
                 cached.lastIndex = -1
+                cached.lastStepIndex = -1
+                cached.stepOrdinal = 0
+                cached.stepTimestamps = [:]
                 cached.events.removeAll()
             }
             cached.hasStepMetadata = hasStepMetadata
         }
         let includeSteps = cached.hasStepMetadata ?? false
 
+        if includeSteps {
+            try readStepMetadata(path: path, into: &cached)
+        }
+
         while !Task.isCancelled {
-            let sql = Self.dataSQL(after: cached.lastIndex, includeSteps: includeSteps)
+            let sql = Self.dataSQL(after: cached.lastIndex)
             guard let payload = try sqlite.queryValue(path: path, sql: sql) else { break }
             let rows = try JSONDecoder().decode([Row].self, from: Data(payload.utf8))
             guard !rows.isEmpty else { break }
@@ -200,20 +328,81 @@ actor AntigravityDbUsageScanner {
                 guard row.index > cached.lastIndex else {
                     throw SQLiteError.queryFailed("Antigravity generation indices are not strictly increasing")
                 }
+                var hex = row.hex
+                if hex == nil {
+                    guard !Task.isCancelled else { break }
+                    if let oversizedPayload = try sqlite.queryValue(
+                        path: path,
+                        sql: Self.dataSQL(
+                            after: cached.lastIndex,
+                            generationBlobLimit: Self.maximumRetriedBlobBytes,
+                            batchLimit: 1
+                        )),
+                       let oversizedRow = try JSONDecoder().decode([Row].self, from: Data(oversizedPayload.utf8))
+                        .first(where: { $0.index == row.index }) {
+                        hex = oversizedRow.hex
+                    }
+                }
                 cached.lastIndex = row.index
 
-                guard let hex = row.hex else {
+                guard let hex else {
                     cached.sawOversizedBlob = true
                     continue
                 }
 
-                guard let blob = Self.bytes(fromHex: hex),
-                      let event = AntigravityProtoDecoder.generationEvent(
-                          from: blob, stepMetadata: row.stepHex.flatMap(Self.bytes(fromHex:))
-                      ),
-                      Date(timeIntervalSince1970: TimeInterval(event.timestampSeconds)) >= since
+                guard let blob = Self.bytes(fromHex: hex) else { continue }
+                let ownerIndex = UInt64(row.index)
+                guard let event = AntigravityProtoDecoder.generationEvent(
+                    from: blob,
+                    stepTimestampSeconds: cached.stepTimestamps[String(ownerIndex)]
+                ), Date(timeIntervalSince1970: TimeInterval(event.timestampSeconds)) >= since
                 else { continue }
                 cached.events.append(event)
+            }
+
+            if rows.count < Self.batchSize { break }
+        }
+        cached.isComplete = !Task.isCancelled
+    }
+
+    private func readStepMetadata(path: String, into cached: inout CachedDatabase) throws {
+        while !Task.isCancelled {
+            guard let payload = try sqlite.queryValue(path: path, sql: Self.stepMetadataSQL(after: cached.lastStepIndex))
+            else { break }
+            let rows = try JSONDecoder().decode([Row].self, from: Data(payload.utf8))
+            guard !rows.isEmpty else { break }
+
+            for row in rows {
+                guard row.index > cached.lastStepIndex else {
+                    throw SQLiteError.queryFailed("Antigravity step indices are not strictly increasing")
+                }
+                var hex = row.hex
+                if hex == nil {
+                    guard !Task.isCancelled else { break }
+                    if let oversizedPayload = try sqlite.queryValue(
+                        path: path,
+                        sql: Self.stepMetadataSQL(at: row.index, metadataBlobLimit: Self.maximumRetriedBlobBytes)
+                    ),
+                       let oversizedRow = try JSONDecoder().decode([Row].self, from: Data(oversizedPayload.utf8))
+                        .first(where: { $0.index == row.index }) {
+                        hex = oversizedRow.hex
+                    }
+                }
+                cached.lastStepIndex = row.index
+                let fallbackOwnerIndex = cached.stepOrdinal
+                cached.stepOrdinal += 1
+
+                guard let hex, let metadata = Self.bytes(fromHex: hex) else {
+                    if hex == nil { cached.sawOversizedBlob = true }
+                    continue
+                }
+                let ownerIndex = AntigravityProtoDecoder.generationOwnerIndex(fromStepMetadata: metadata)
+                    ?? fallbackOwnerIndex
+                let ownerKey = String(ownerIndex)
+                guard cached.stepTimestamps[ownerKey] == nil,
+                      let timestamp = AntigravityProtoDecoder.timestamp(fromStepMetadata: metadata)
+                else { continue }
+                cached.stepTimestamps[ownerKey] = timestamp
             }
 
             if rows.count < Self.batchSize { break }
@@ -223,12 +412,10 @@ actor AntigravityDbUsageScanner {
     private struct Row: Decodable {
         let index: Int
         let hex: String?
-        let stepHex: String?
 
         enum CodingKeys: String, CodingKey {
             case index
             case hex
-            case stepHex = "step_hex"
         }
     }
 
@@ -263,9 +450,7 @@ actor AntigravityDbUsageScanner {
                 return
             }
         }
-        accumulator.addUnknownModel(
-            day: day, model: candidates.first ?? Self.unknownModel
-        )
+        accumulator.addUnpriced(day: day, tokens: total.partialValue, model: candidates.first ?? Self.unknownModel)
     }
 
     /// Shown in the unknown-model warning for a generation whose blob names no model at all.
@@ -273,14 +458,40 @@ actor AntigravityDbUsageScanner {
 
     /// Names to price by, in order of preference. Antigravity logs `gemini-default` /
     /// `gemini-pro-default` as the ID when the picker is on its default choice and records the model
-    /// that served the turn as the label, so placeholders prefer the label and fall back to the ID.
-    /// Subagent tiers (`flash_lite`, `flash`, `pro`) resolve through a server-sent `TieredModelConfig`
-    /// and log the result with a `-tiered` suffix; that is the same model at the same rate, so it is
-    /// shown under the base name.
+    /// that served the turn as the label, so placeholders prefer the label's slug and fall back to the
+    /// ID. Subagent tiers (`flash_lite`, `flash`, `pro`) resolve through a server-sent config and log
+    /// the result with a `-tiered` suffix, optionally followed by an effort (`-tiered-high`); that is
+    /// the same model at the same rate.
     static func modelCandidates(id: String?, label: String?) -> [String] {
-        let id = id.map { $0.hasSuffix("-tiered") ? String($0.dropLast("-tiered".count)) : $0 }
+        let normalizedID = id.map { modelIDWithoutTier($0) }
+        let normalizedLabel = label.flatMap(pricingSlug(from:))
         let isPlaceholder = id?.hasSuffix("-default") ?? false
-        return (isPlaceholder ? [label, id] : [id, label]).compactMap { $0 }
+        let candidates = (isPlaceholder
+            ? [normalizedLabel, label, id]
+            : [normalizedID, id, normalizedLabel, label]).compactMap { $0 }
+        var seen: Set<String> = []
+        return candidates.filter { seen.insert($0).inserted }
+    }
+
+    private static let modelEfforts: Set<String> = ["none", "n", "low", "medium", "high", "xhigh", "max"]
+
+    private static func modelIDWithoutTier(_ id: String) -> String {
+        guard let range = id.range(of: "-tiered", options: .backwards) else { return id }
+        let suffix = id[range.upperBound...]
+        guard suffix.isEmpty || (suffix.first == "-" && modelEfforts.contains(String(suffix.dropFirst()).lowercased()))
+        else { return id }
+        return String(id[..<range.lowerBound])
+    }
+
+    private static func pricingSlug(from label: String) -> String? {
+        var label = label.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let range = label.range(
+            of: #"\s*\((?:none|n|low|medium|high|xhigh|max|thinking)\)\s*$"#,
+            options: [.regularExpression, .caseInsensitive]) {
+            label.removeSubrange(range)
+        }
+        let words = label.split(whereSeparator: \.isWhitespace)
+        return words.isEmpty ? nil : words.joined(separator: "-").lowercased()
     }
 
     static func bytes(fromHex hex: String) -> [UInt8]? {
@@ -339,7 +550,18 @@ actor AntigravityDbUsageScanner {
         }
     }
 
-    private struct DatabaseFingerprint: Equatable {
+    private struct PersistedScanCache: Codable {
+        static let currentVersion = 1
+        let version: Int
+        let databases: [String: CachedDatabase]
+
+        init(databases: [String: CachedDatabase]) {
+            version = Self.currentVersion
+            self.databases = databases
+        }
+    }
+
+    private struct DatabaseFingerprint: Codable, Equatable {
         let databaseIdentifier: UInt64
         let databaseSize: Int64
         let databaseModification: Date
@@ -367,13 +589,18 @@ actor AntigravityDbUsageScanner {
         }
     }
 
-    private struct CachedDatabase {
+    private struct CachedDatabase: Codable {
         var fingerprint: DatabaseFingerprint
         var windowStart: Date
+        var isComplete = false
         var lastIndex = -1
+        var lastStepIndex = -1
+        var stepOrdinal: UInt64 = 0
+        /// Owner index in decimal. JSON object keys are strings, and the cache must stay JSON.
+        var stepTimestamps: [String: Int64] = [:]
         var events: [AntigravityProtoDecoder.GenerationEvent] = []
         var sawOversizedBlob = false
-        /// Whether `steps.metadata` exists; nil until the first probe, and re-probed while false.
+        /// Whether type-15 `steps.metadata` exists; nil until the first probe, and re-probed while false.
         var hasStepMetadata: Bool?
     }
 }

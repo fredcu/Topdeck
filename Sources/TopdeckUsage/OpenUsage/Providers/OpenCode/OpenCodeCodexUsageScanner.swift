@@ -103,7 +103,7 @@ struct OpenCodeCodexUsageScanner: Sendable {
             }
             guard let prepared else {
                 if row.reportedTotalTokens > 0 {
-                    accumulator.addUnknownModel(day: day, model: model)
+                    accumulator.addUnpriced(day: day, tokens: row.reportedTotalTokens, model: model)
                 }
                 continue
             }

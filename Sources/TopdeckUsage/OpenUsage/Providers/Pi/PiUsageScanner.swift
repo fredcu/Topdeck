@@ -157,9 +157,8 @@ actor PiUsageScanner {
     }
 
     /// Bucket the card's entries into local calendar days. Cost is pi's carried total when it recorded
-    /// one, else the tokens priced through `pricing`; a model that can't be priced and carries no cost
-    /// is excluded from the totals and surfaced as the tile's unknown-model warning, matching the log
-    /// scanners.
+    /// one, else the tokens priced through `pricing`. A named model that can't be priced and carries
+    /// no cost still counts its tokens, with no cost, and stays in the unknown-model warning.
     static func aggregate(
         entries: [Entry], cardID: String, since: Date, pricing: ModelPricing,
         estimateCost: CostEstimator? = nil
@@ -178,7 +177,7 @@ actor PiUsageScanner {
                 cost = estimated
             } else {
                 if let model = trimmedModel, entry.reportedTotalTokens > 0 {
-                    accumulator.addUnknownModel(day: day, model: model)
+                    accumulator.addUnpriced(day: day, tokens: entry.reportedTotalTokens, model: model)
                 }
                 continue
             }

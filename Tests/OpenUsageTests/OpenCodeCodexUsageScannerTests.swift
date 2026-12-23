@@ -173,8 +173,10 @@ final class OpenCodeCodexUsageScannerTests: XCTestCase {
             rows: rows
         ).scan(now: now, pricing: .empty)
 
-        XCTAssertTrue(try XCTUnwrap(scan).series.daily.isEmpty)
-        XCTAssertEqual(scan?.unknownModelsByDay["2026-07-12"], ["gpt-mystery"])
+        let usage = try XCTUnwrap(scan)
+        XCTAssertEqual(usage.series.daily.first?.totalTokens, 150)
+        XCTAssertNil(usage.series.daily.first?.costUSD)
+        XCTAssertEqual(usage.unknownModelsByDay["2026-07-12"], ["gpt-mystery"])
     }
 
     func testCopiedRowsAcrossChannelDatabasesAreDeduplicatedByMessageID() async throws {

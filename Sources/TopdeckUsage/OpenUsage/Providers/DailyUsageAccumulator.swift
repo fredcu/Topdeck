@@ -12,9 +12,8 @@ import Foundation
 ///
 /// Days are keyed by the shared local-calendar `dayKey`, matching `SpendTileMapper`'s Today / Yesterday
 /// lookup — the day-key contract is one function, not five copies (drift here is the class of bug behind
-/// the ccusage false-zero fix). Only priced rows are added (every scanner skips unpriceable rows before
-/// counting), so every counted day carries a real cost; unpriceable models are tracked separately for
-/// the tile's warning triangle.
+/// the ccusage false-zero fix). A model with no known price still counts its tokens, with no cost,
+/// and stays in the unknown-model warning. A day of only those tokens has no cost, not a cost of zero.
 struct DailyUsageAccumulator {
     private var tokensByDay: [String: Int] = [:]
     private var costByDay: [String: Double] = [:]
@@ -61,10 +60,12 @@ struct DailyUsageAccumulator {
             }
             for day in scan.modelUsage?.daily ?? [] {
                 for model in day.models {
-                    // Skip cost-unknown entries rather than treating nil as $0 — their unknown-model
-                    // metadata is already carried through via unknownModelsByDay below.
-                    guard let cost = model.costUSD else { continue }
-                    accumulator.add(day: day.date, tokens: model.totalTokens, cost: cost, model: model.model)
+                    // A nil cost is unpriced usage, not $0. Replaying it keeps the tokens and the warning.
+                    if let cost = model.costUSD {
+                        accumulator.add(day: day.date, tokens: model.totalTokens, cost: cost, model: model.model)
+                    } else {
+                        accumulator.addUnpriced(day: day.date, tokens: model.totalTokens, model: model.model)
+                    }
                 }
             }
             for (day, models) in scan.unknownModelsByDay {
@@ -83,7 +84,7 @@ struct DailyUsageAccumulator {
     }
 
     /// Assemble the scan: per-day tokens/cost (days sorted newest-first), the per-day model breakdown,
-    /// and the unknown-model set. Every counted day is priced, so its `costUSD` is always the real total.
+    /// and the unknown-model set. A day's `costUSD` is the priced sum, or nil when nothing that day has a price.
     func build() -> LogUsageScan {
         let days = tokensByDay.keys.sorted(by: >).map { day in
             DailyUsageEntry(date: day, totalTokens: tokensByDay[day] ?? 0, costUSD: costByDay[day])
