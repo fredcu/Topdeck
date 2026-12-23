@@ -103,7 +103,6 @@ public enum Deck {
         public static let claude = Color(hex: 0xF2A773)
         public static let codex = Color(hex: 0x8FD6A4)
         public static let antigravity = Color(hex: 0x8FB8FF)
-        public static let cline = Color(hex: 0xE7A6F0)
         public static let grok = Color(hex: 0xC9D0DE)
         public static let neutral = Color(hex: 0xA4AEC2)
 
@@ -113,7 +112,6 @@ public enum Deck {
             case "claude": claude
             case "codex": codex
             case "antigravity": antigravity
-            case "cline": cline
             case "grok": grok
             default: neutral
             }

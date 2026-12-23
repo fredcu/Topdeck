@@ -110,6 +110,66 @@ struct UsageFeatureTests {
         #expect(makeUsage().snapshots["claude"] == nil, "and its cached result")
     }
 
+    @Test func removedProviderDataIsIgnoredAndDroppedOnTheNextWrite() async throws {
+        let oldDay = DailyUsageAccumulator.dayKey(from: Calendar.current.date(byAdding: .day, value: -2, to: .now)!)
+        try UsageHistoryStore.write(
+            UsageHistoryStore.History(providers: [
+                "claude": .init(
+                    rules: UsageHistoryStore.ruleVersion, timeZone: TimeZone.current.identifier,
+                    days: [oldDay: .init(tokens: 420, costUSD: 42)]),
+                "cline": .init(
+                    rules: UsageHistoryStore.ruleVersion, timeZone: TimeZone.current.identifier,
+                    days: [oldDay: .init(tokens: 120, costUSD: 8.75)]),
+            ]), to: history)
+        let cached = [
+            "claude": ProviderSnapshot(
+                providerID: "claude", displayName: "Claude", lines: [], refreshedAt: .now,
+                usageHistory: ProviderUsageHistory(
+                    series: DailyUsageSeries(daily: [
+                        DailyUsageEntry(date: oldDay, totalTokens: 420, costUSD: 42)
+                    ]))),
+            "cline": ProviderSnapshot(
+                providerID: "cline", displayName: "Cline", lines: [], refreshedAt: .now,
+                usageHistory: ProviderUsageHistory(
+                    series: DailyUsageSeries(daily: [
+                        DailyUsageEntry(date: oldDay, totalTokens: 120, costUSD: 8.75)
+                    ]))),
+        ]
+        try JSONEncoder().encode(cached).write(to: cache)
+        defaults.set(["claude", "cline"], forKey: "usage.enabledProviders")
+        let runtime = FakeRuntime(id: "claude", name: "Claude", used: 43)
+        let usage = UsageFeature(defaults: defaults, cacheURL: cache, historyURL: history, runtimes: { [runtime] })
+
+        #expect(defaults.stringArray(forKey: "usage.enabledProviders") == ["claude"])
+        #expect(usage.enabledProviders.map(\.id) == ["claude"])
+        #expect(Array(usage.snapshots.keys).sorted() == ["claude"])
+        #expect(usage.toolUsage(now: .now).map(\.id) == ["claude"])
+        #expect(AgentsUsage.totals(usage.toolUsage(now: .now)).tokens == 420)
+        #expect(usage.dailySpend(now: .now).reduce(0) { $0 + $1.tokens } == 420)
+        #expect(
+            Array(try JSONDecoder().decode([String: ProviderSnapshot].self, from: Data(contentsOf: cache)).keys)
+                .sorted()
+                == ["claude", "cline"])
+        usage.setEnabled("cline", true)
+        #expect(!usage.isEnabled("cline"))
+
+        await usage.refresh("claude", force: true)
+        #expect(
+            Array(try JSONDecoder().decode([String: ProviderSnapshot].self, from: Data(contentsOf: cache)).keys)
+                .sorted()
+                == ["claude"])
+        guard case .saved(let cleaned) = UsageHistoryStore.read(history) else {
+            Issue.record("history should remain readable")
+            return
+        }
+        #expect(
+            cleaned.providers == [
+                "claude": .init(
+                    rules: UsageHistoryStore.ruleVersion, timeZone: TimeZone.current.identifier,
+                    days: [oldDay: .init(tokens: 420, costUSD: 42)])
+            ])
+    }
+
     @Test func detectionOnlyLooksLocally() async {
         codex.signedIn = false
         let usage = makeUsage()
@@ -162,7 +222,7 @@ struct UsageFeatureTests {
         let ids = ProviderCatalog.make(defaults: defaults).map(\.provider.id)
         #expect(
             ids == [
-                "claude", "codex", "cursor", "antigravity", "cline", "copilot", "devin", "grok", "ollama",
+                "claude", "codex", "cursor", "antigravity", "copilot", "devin", "grok", "ollama",
                 "opencode", "openrouter", "zai",
             ])
     }

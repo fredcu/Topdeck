@@ -150,10 +150,8 @@ Wings: Now, Shelf, Clipboard; Tools, Agents, Mac.
 Batch 3 of round 3 rebuilds Tools and Mac to the `Tools3` and `Mac3` boards, and the Agents space for usage; the
 sub-tabs are gone: Mac's old tabs are screens that slide over its page. Recording and the video editor are batch 4 (below). Cost and tokens use one path: the log scanners and `ModelPricingStore`
 the app already had, read back as far as the logs go ("All"), with prices fetched once a day from the same
-three public lists. Cline is a provider: tokens and cost from `~/.cline/data/sessions`, read as a stream so no
-conversation is held in memory, and its plan limits from Cline's own endpoint with the CLI's access token.
-The owner's earlier usage readers (price feed, aggregator, Cline, Codex and Grok history) were compared with
-these and not copied where the app already had the same thing.
+three public lists. The owner's earlier usage readers (price feed, aggregator, Codex and Grok history) were
+compared with these and not copied where the app already had the same thing.
 
 Mac temperatures and System (`system-and-gpu`) use one approved private API: the Mac page reads temperatures from the
 SMC (the `AppleSMC` user client, through IOKit's `IOConnectCallStructMethod`). It is read-only and never writes a key,

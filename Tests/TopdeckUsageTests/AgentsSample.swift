@@ -49,9 +49,8 @@ enum AgentsSample {
 
     static let fiveHours = 5.0
     static let week = 7.0 * 24
-    static let month = 30.0 * 24
 
-    /// The board's four-and-a-half tools.
+    /// The board's three-and-a-half tools.
     static func board(now: Date = .now) -> [ProviderSnapshot] {
         [
             snapshot(
@@ -74,13 +73,6 @@ enum AgentsSample {
                     Window(label: "Session", left: 0.84, hours: fiveHours, resetsIn: 3600 + 46 * 60),
                     Window(label: "Weekly", left: 0.61, hours: week, resetsIn: 5 * 86_400 + 2 * 3600),
                 ], resets: 1, now: now),
-            snapshot(
-                "cline", "Cline", tokens: 1_200_000, cost: 8.75,
-                windows: [
-                    Window(label: "5-hour", left: 1, hours: fiveHours, resetsIn: 4 * 3600 + 41 * 60),
-                    Window(label: "Weekly", left: 0.77, hours: week, resetsIn: 5 * 86_400 + 18 * 3600),
-                    Window(label: "Monthly", left: 0.89, hours: month, resetsIn: 22 * 86_400 + 4 * 3600),
-                ], now: now),
             snapshot(
                 "grok", "Grok",
                 windows: [Window(label: "Weekly limit", left: 0.58, hours: week, resetsIn: 2 * 86_400 + 6 * 3600)],

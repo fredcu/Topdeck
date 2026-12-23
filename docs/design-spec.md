@@ -328,7 +328,7 @@ rate-limit resets shows them under its rows: a small capsule in the tool's colou
 (no words, 15 high), when each known reset expires in its tooltip, and nothing when the count is zero. A tool that cannot
 be read shows "Checking…", "Sign in" or "Unavailable" in its place, with the reason in its tooltip, never zeros. More
 rows than fit scroll as one. Tool colours are tokens: Claude
-`#F2A773`, Codex `#8FD6A4`, Antigravity `#8FB8FF`, Cline `#E7A6F0`, Grok `#C9D0DE`, any other neutral.
+`#F2A773`, Codex `#8FD6A4`, Antigravity `#8FB8FF`, Grok `#C9D0DE`, any other neutral.
 
 ## Video editor
 

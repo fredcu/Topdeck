@@ -142,13 +142,13 @@ struct AgentsUsageTests {
                     periodDurationMs: 5 * 3_600_000)
             ])
         let blocks = AgentsUsage.blocks(
-            providers: ["claude", "codex", "grok", "cline", "cursor"].map(provider),
+            providers: ["claude", "codex", "grok", "ollama", "cursor"].map(provider),
             snapshots: [
-                "claude": withRows, "cline": ProviderSnapshot(providerID: "cline", displayName: "Cline", lines: []),
+                "claude": withRows, "ollama": ProviderSnapshot(providerID: "ollama", displayName: "Ollama", lines: []),
             ],
             errors: ["codex": "Sign in again", "grok": "It didn't answer within 120 seconds."],
             categories: ["codex": .authExpired], now: now)
-        #expect(blocks.map(\.id) == ["claude", "codex", "grok", "cursor"], "Cline has spend only: no block")
+        #expect(blocks.map(\.id) == ["claude", "codex", "grok", "cursor"], "empty snapshots have no block")
         #expect(blocks[1].state == .signIn && blocks[1].detail == "Sign in again")
         #expect(blocks[2].state == .unavailable)
         #expect(blocks[3].state == .checking && blocks[3].detail == nil)
@@ -223,7 +223,6 @@ extension AgentsUsageTests {
     @Test func everyOtherProvidersMetersAreOneUnnamedPool() {
         let sets: [String: ([(String, Double?)], [String])] = [
             "claude": ([("Session", 5), ("Weekly", 168), ("Sonnet", 168), ("Fable", 168)], ["5h,W"]),
-            "cline": ([("5-hour", 5), ("Weekly", 168), ("Monthly", 720)], ["5h,W,M"]),
             "ollama": ([("Session", 5), ("Weekly", 168), ("Monthly", 720)], ["5h,W,M"]),
             "opencode": ([("Session", 5), ("Weekly", 168), ("Monthly", 720)], ["5h,W,M"]),
             "zai": ([("Session", 5), ("Weekly", 168), ("Web Searches", 720)], ["5h,W,M"]),
@@ -258,15 +257,16 @@ extension AgentsUsageTests {
             ToolUsage(id: "grok", name: "Grok", tokens: 1, cost: nil),
         ]
         let blocks = [
-            block("cline", quota(3)), block("grok", .signIn), block("claude", quota(2)), block("codex", .checking),
+            block("ollama", quota(3)), block("grok", .signIn), block("claude", quota(2)), block("codex", .checking),
         ]
         let rows = AgentsUsage.table(tools: tools, blocks: blocks)
-        #expect(rows.map(\.id) == ["claude", "grok", "cline", "codex"], "usage order, then quota-only in block order")
+        #expect(rows.map(\.id) == ["claude", "grok", "ollama", "codex"], "usage order, then quota-only in block order")
         #expect(rows.map(\.quotaLines) == [2, 1, 3, 1])
         #expect(rows.map(\.height) == [43, 43, 60, 43])
         #expect(rows[0].usage?.tokens == 9 && rows[0].quota?.id == "claude")
-        #expect(rows[2].usage == nil && rows[2].quota?.id == "cline", "no usage in the period: a row all the same")
-        let bare = AgentsUsage.table(tools: [ToolUsage(id: "cline", name: "Cline", tokens: 5, cost: 1)], blocks: [])
+        #expect(rows[2].usage == nil && rows[2].quota?.id == "ollama", "no usage in the period: a row all the same")
+        let bare = AgentsUsage.table(
+            tools: [ToolUsage(id: "opencode", name: "OpenCode", tokens: 5, cost: 1)], blocks: [])
         #expect(bare.count == 1 && bare[0].quota == nil && bare[0].quotaLines == 0 && bare[0].height == 43)
         #expect(AgentsUsage.table(tools: [], blocks: []).isEmpty)
     }

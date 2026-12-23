@@ -111,7 +111,6 @@
 - [ ] Agents：左栏是当前周期总额、工具占比、最近 30 天和每日平均；Today、7 Days、30 Days、All 切换后重启仍记得
 - [ ] Agents：圆环中间是总费用，每个工具一行（颜色点、名称、tokens、费用）；All 包含日志里还留着的全部历史
 - [ ] Agents：配额块里 5h、W、M 的条、剩余百分比、重置时间和“均匀用量”刻度；读不到的工具显示 Checking…、Sign in 或 Unavailable，不是 0
-- [ ] Agents：Cline 有 tokens 和费用；Cline CLI 已登录时才有配额条
 - [ ] 价格表最多一天取一次（只访问 PRIVACY.md 里列的地址）
 
 ### 录屏（第三轮第四批）

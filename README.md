@@ -51,7 +51,7 @@ and skips apps you list or items an app marks as secret.
 
 ### Agents
 
-<img src="docs/images/agents.png" width="760" alt="Spend by tool and quota left for Claude, Codex, Antigravity, Cline and Grok">
+<img src="docs/images/agents.png" width="760" alt="Spend by tool and quota left for Claude, Codex, Antigravity and Grok">
 
 - See token use, cost, quota left and rate-limit resets for Today, 7 Days, 30 Days or All.
 

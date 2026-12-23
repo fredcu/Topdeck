@@ -167,12 +167,7 @@ For each provider you turn on, Topdeck:
   file is versioned JSON and is written atomically; if it can't be read it is
   moved aside, never destroyed, and usage carries on. Turning a provider off
   deletes its saved days, including while a refresh is still running; the one
-  thing kept is a file moved aside as `usage-history.unreadable*.json`. For
-  Cline it reads `~/.cline/data/sessions`: only each
-  answer's id, time, model and token counts, line by line, never the
-  conversation. If Cline's CLI is signed in, it also reads the access token in
-  `~/.cline/data/settings/providers.json` (never refreshing or writing it) and
-  sends it only to `api.cline.bot` to read your plan's limits.
+  thing kept is a file moved aside as `usage-history.unreadable*.json`.
 
 Refreshes happen when you open the tab, every five minutes while it stays open,
 and in the background only if you choose an interval in Settings (off by

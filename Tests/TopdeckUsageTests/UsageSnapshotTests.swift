@@ -60,11 +60,11 @@ struct UsageSnapshotTests {
 
     @Test func theColumnShowsTheToolsThatAreOnAndTheirQuotas() async throws {
         let usage = try AgentsSample.usage(AgentsSample.board(now: Self.now), defaults: defaults, cache: cache)
-        #expect(usage.enabledProviders.map(\.id) == ["claude", "antigravity", "codex", "cline", "grok"])
+        #expect(usage.enabledProviders.map(\.id) == ["claude", "antigravity", "codex", "grok"])
         #expect(
-            usage.toolUsage(now: Self.now).map(\.id) == ["claude", "codex", "antigravity", "cline"], "Grok has no spend"
+            usage.toolUsage(now: Self.now).map(\.id) == ["claude", "codex", "antigravity"], "Grok has no spend"
         )
-        #expect(usage.quotaBlocks(now: Self.now).count == 5)
+        #expect(usage.quotaBlocks(now: Self.now).count == 4)
         try render(usage, name: "R3c-Agents-usage")
     }
 

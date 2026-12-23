@@ -70,6 +70,7 @@ public final class UsageFeature: NotchFeature {
     @ObservationIgnored private let historyURL: URL
     /// `history` as last read from the file or written to it; written through on every change.
     @ObservationIgnored private var history: UsageHistoryStore.History
+    @ObservationIgnored private var historyNeedsCleanup = false
     /// False while an unreadable history file could not be set aside: it is then left untouched,
     /// never overwritten with less.
     @ObservationIgnored private var historyWritable = true
@@ -112,6 +113,9 @@ public final class UsageFeature: NotchFeature {
         case .missing:
             saved = UsageHistoryStore.History()
         case .saved(let history):
+            var history = history
+            // Keep the removed provider out of restored history and drop it on the next write.
+            historyNeedsCleanup = history.providers.removeValue(forKey: "cline") != nil
             saved = history
         case .unreadable:
             // Every byte of the unreadable file is kept: it is moved aside, and if it cannot be, no
@@ -122,15 +126,20 @@ public final class UsageFeature: NotchFeature {
             Log.features.error("Usage history was unreadable; set aside: \(writable, privacy: .public)")
         }
         history = saved
-        let enabled = Set(defaults.stringArray(forKey: Key.enabled) ?? [])
+        let savedEnabled = defaults.stringArray(forKey: Key.enabled) ?? []
+        let enabled = Set(savedEnabled).subtracting(["cline"])
         self.enabled = enabled
+        if savedEnabled.contains("cline") {
+            defaults.set(savedEnabled.filter { $0 != "cline" }, forKey: Key.enabled)
+        }
         backgroundRefresh = BackgroundRefresh(rawValue: defaults.integer(forKey: Key.background)) ?? .off
         period = defaults.string(forKey: Key.period).flatMap(UsagePeriod.init(rawValue:)) ?? .month
         let cached = (try? Data(contentsOf: cacheURL)).flatMap {
             try? JSONDecoder().decode([String: ProviderSnapshot].self, from: $0)
         }
         let today = DailyUsageAccumulator.dayKey(from: now())
-        snapshots = (cached ?? [:]).filter { enabled.contains($0.key) }.mapValues { snapshot in
+        snapshots = (cached ?? [:]).filter { enabled.contains($0.key) && $0.value.providerID != "cline" }.mapValues {
+            snapshot in
             // A cached result has no stamp of its own: it is merged under the saved days' stamp, so
             // restoring never replaces a saved day with fewer tokens; the next scan does the recompute.
             let saved = saved.providers[snapshot.providerID]
@@ -239,6 +248,7 @@ public final class UsageFeature: NotchFeature {
 
     /// Turning a provider on fetches it right away; turning it off forgets its results.
     public func setEnabled(_ providerID: String, _ on: Bool) {
+        guard allRuntimes().contains(where: { $0.provider.id == providerID }) else { return }
         if on {
             enabled.insert(providerID)
             Task {
@@ -420,6 +430,7 @@ public final class UsageFeature: NotchFeature {
         guard historyWritable else { return }
         do {
             try UsageHistoryStore.write(history, to: historyURL)
+            historyNeedsCleanup = false
         } catch {
             Log.features.error("Couldn't save usage history: \(error.localizedDescription, privacy: .public)")
         }
@@ -445,6 +456,7 @@ public final class UsageFeature: NotchFeature {
     private func saveCache() {
         do {
             try JSONEncoder().encode(snapshots).write(to: cacheURL, options: .atomic)
+            if historyNeedsCleanup { writeHistory() }
         } catch {
             Log.features.error("Couldn't save usage: \(error.localizedDescription, privacy: .public)")
         }

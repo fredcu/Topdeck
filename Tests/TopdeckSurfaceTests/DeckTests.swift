@@ -45,7 +45,6 @@ struct DeckTokenTests {
         #expect(Array(rgba(Deck.Provider.claude).prefix(3)) == [0xF2, 0xA7, 0x73])
         #expect(Array(rgba(Deck.Provider.codex).prefix(3)) == [0x8F, 0xD6, 0xA4])
         #expect(Array(rgba(Deck.Provider.antigravity).prefix(3)) == [0x8F, 0xB8, 0xFF])
-        #expect(Array(rgba(Deck.Provider.cline).prefix(3)) == [0xE7, 0xA6, 0xF0])
         #expect(Array(rgba(Deck.Provider.grok).prefix(3)) == [0xC9, 0xD0, 0xDE])
         #expect(rgba(Deck.Provider.color("somethingelse")) == rgba(Deck.Provider.neutral), "others are neutral")
         #expect(Array(rgba(Deck.Tint.magenta).prefix(3)) == [0xF0, 0x7B, 0xD0])
@@ -76,7 +75,7 @@ struct DeckTokenTests {
         }
         for text in [
             Deck.text, Deck.secondary, Deck.tertiary, Deck.signal, Deck.go, Deck.stop, Deck.Provider.claude,
-            Deck.Provider.codex, Deck.Provider.antigravity, Deck.Provider.cline, Deck.Provider.grok,
+            Deck.Provider.codex, Deck.Provider.antigravity, Deck.Provider.grok,
             Deck.Provider.neutral,
         ] {
             for surface in [Deck.deck, Deck.body, Deck.card, Deck.cardRaised] {
