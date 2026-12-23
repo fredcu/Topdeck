@@ -27,16 +27,24 @@ enum AgentsSample {
     }
 
     static func snapshot(
-        _ id: String, _ name: String, tokens: Int = 0, cost: Double? = nil, windows: [Window] = [], now: Date = .now
+        _ id: String, _ name: String, tokens: Int = 0, cost: Double? = nil, windows: [Window] = [], resets: Int = 0,
+        now: Date = .now
     ) -> ProviderSnapshot {
-        ProviderSnapshot(
-            providerID: id, displayName: name,
-            lines: windows.map {
-                .progress(
-                    label: $0.label, used: (1 - $0.left) * 100, limit: 100, format: .percent,
-                    resetsAt: now.addingTimeInterval($0.resetsIn), periodDurationMs: Int($0.hours * 3_600_000))
-            },
-            refreshedAt: now, usageHistory: tokens > 0 ? history(tokens: tokens, cost: cost, now: now) : nil)
+        var lines: [MetricLine] = windows.map {
+            .progress(
+                label: $0.label, used: (1 - $0.left) * 100, limit: 100, format: .percent,
+                resetsAt: now.addingTimeInterval($0.resetsIn), periodDurationMs: Int($0.hours * 3_600_000))
+        }
+        if resets > 0 {
+            lines.append(
+                .values(
+                    label: "Rate Limit Resets",
+                    values: [MetricValue(number: Double(resets), kind: .count, label: "available")],
+                    expiriesAt: (0..<resets).map { now.addingTimeInterval(Double($0 + 1) * 86_400 + 3600) }))
+        }
+        return ProviderSnapshot(
+            providerID: id, displayName: name, lines: lines, refreshedAt: now,
+            usageHistory: tokens > 0 ? history(tokens: tokens, cost: cost, now: now) : nil)
     }
 
     static let fiveHours = 5.0
@@ -51,7 +59,7 @@ enum AgentsSample {
                 windows: [
                     Window(label: "Session", left: 0.73, hours: fiveHours, resetsIn: 3 * 3600 + 12 * 60),
                     Window(label: "Weekly", left: 0.42, hours: week, resetsIn: 4 * 86_400 + 8 * 3600),
-                ], now: now),
+                ], resets: 2, now: now),
             snapshot(
                 "antigravity", "Antigravity", tokens: 3_100_000, cost: 19.40,
                 windows: [
@@ -65,7 +73,7 @@ enum AgentsSample {
                 windows: [
                     Window(label: "Session", left: 0.84, hours: fiveHours, resetsIn: 3600 + 46 * 60),
                     Window(label: "Weekly", left: 0.61, hours: week, resetsIn: 5 * 86_400 + 2 * 3600),
-                ], now: now),
+                ], resets: 1, now: now),
             snapshot(
                 "cline", "Cline", tokens: 1_200_000, cost: 8.75,
                 windows: [
@@ -76,7 +84,7 @@ enum AgentsSample {
             snapshot(
                 "grok", "Grok",
                 windows: [Window(label: "Weekly limit", left: 0.58, hours: week, resetsIn: 2 * 86_400 + 6 * 3600)],
-                now: now),
+                resets: 3, now: now),
         ]
     }
 

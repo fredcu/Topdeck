@@ -139,6 +139,10 @@ For each provider you turn on, Topdeck:
   with `ps` and `lsof`, or, when its `agy` CLI is installed, through the CLI's
   own read-only report (`agy -p "/usage"`), which Topdeck accepts only when the
   output shows no model was run.
+- For Grok, while it is turned on, also asks grok.com
+  (`GetRemainingResets`) how many rate-limit resets are left, sending your Grok
+  sign-in only to grok.com, for at most two seconds per refresh. If grok.com
+  doesn't answer, the count is left out; the quota rows are unaffected.
 - When a sign-in has expired, renews it with that provider and saves the new
   token back where its tool keeps it, the same way the tool would. For
   Antigravity, it asks you to open Antigravity instead.

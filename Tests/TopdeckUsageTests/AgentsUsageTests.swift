@@ -326,6 +326,111 @@ extension AgentsUsageTests {
     }
 }
 
+extension AgentsUsageTests {
+    /// The reset count comes from the provider's own "Rate Limit Resets" row: Codex and Claude carry
+    /// it, Grok adds it; a zero or a missing row shows nothing.
+    @Test func validResetCardsComeFromTheRateLimitResetsRow() {
+        let soon = now.addingTimeInterval(2 * 86_400 + 4 * 3600)
+        let later = now.addingTimeInterval(9 * 86_400)
+        let claude = ProviderSnapshot(
+            providerID: "claude", displayName: "Claude",
+            lines: [
+                .values(
+                    label: "Rate Limit Resets",
+                    values: [MetricValue(number: 2, kind: .count, label: "available")],
+                    expiriesAt: [later, now.addingTimeInterval(-60), soon])
+            ])
+        let cards = AgentsUsage.resetCards(in: claude.lines, now: now)
+        #expect(cards?.count == 2)
+        #expect(cards?.expiries == [soon, later], "only the expiries still ahead, oldest first")
+        #expect(cards?.tooltip == "Resets expire in:\n1. 2d 4h\n2. 9d 0h")
+
+        let grok = ProviderSnapshot(
+            providerID: "grok", displayName: "Grok",
+            lines: [
+                .values(
+                    label: "Rate Limit Resets",
+                    values: [MetricValue(number: 3, kind: .count, label: "available")])
+            ])
+        #expect(
+            AgentsUsage.resetCards(in: grok.lines, now: now)
+                == ResetCards(count: 3, expiries: [], tooltip: nil), "Grok gives no expiries")
+
+        let single = ProviderSnapshot(
+            providerID: "codex", displayName: "Codex",
+            lines: [
+                .values(
+                    label: "Rate Limit Resets",
+                    values: [MetricValue(number: 1, kind: .count, label: "available")], expiriesAt: [soon])
+            ])
+        #expect(AgentsUsage.resetCards(in: single.lines, now: now)?.tooltip == "Reset expires in 2d 4h")
+
+        let zero = ProviderSnapshot(
+            providerID: "claude", displayName: "Claude",
+            lines: [
+                .values(
+                    label: "Rate Limit Resets",
+                    values: [MetricValue(number: 0, kind: .count, label: "available")], expiriesAt: [])
+            ])
+        #expect(AgentsUsage.resetCards(in: zero.lines, now: now) == nil, "a zero count shows nothing")
+        #expect(AgentsUsage.resetCards(in: [], now: now) == nil)
+    }
+
+    @Test func theQuotaBlockCarriesTheResetCountAndItsBadgeIsOneMoreLine() {
+        let snapshot = ProviderSnapshot(
+            providerID: "claude", displayName: "Claude",
+            lines: [
+                .progress(
+                    label: "Weekly", used: 10, limit: 100, format: .percent,
+                    resetsAt: now.addingTimeInterval(3 * 86_400), periodDurationMs: 7 * 86_400_000),
+                .values(
+                    label: "Rate Limit Resets",
+                    values: [MetricValue(number: 2, kind: .count, label: "available")],
+                    expiriesAt: [now.addingTimeInterval(2 * 86_400 + 4 * 3600)]),
+            ])
+        let blocks = AgentsUsage.blocks(
+            providers: [provider("claude"), provider("codex")], snapshots: ["claude": snapshot], errors: [:],
+            categories: [:], now: now)
+        #expect(blocks.map(\.id) == ["claude", "codex"])
+        #expect(blocks[0].resets?.count == 2 && blocks[0].resets?.tooltip == "Reset expires in 2d 4h")
+        let row = ToolRow(id: "claude", name: "Claude", usage: nil, quota: blocks[0])
+        #expect(row.quotaLines == 2 && row.height == 43, "the one window and the badge fill the two-line minimum")
+
+        // A tool with two windows and a badge is three lines tall: 9 + 17 * 3.
+        let twoWindows = ProviderSnapshot(
+            providerID: "claude", displayName: "Claude",
+            lines: [
+                .progress(
+                    label: "Session", used: 10, limit: 100, format: .percent,
+                    resetsAt: now.addingTimeInterval(3600), periodDurationMs: 5 * 3_600_000),
+                .progress(
+                    label: "Weekly", used: 10, limit: 100, format: .percent,
+                    resetsAt: now.addingTimeInterval(3 * 86_400), periodDurationMs: 7 * 86_400_000),
+                .values(
+                    label: "Rate Limit Resets",
+                    values: [MetricValue(number: 2, kind: .count, label: "available")]),
+            ])
+        let tall = ToolRow(
+            id: "claude", name: "Claude", usage: nil,
+            quota: AgentsUsage.blocks(
+                providers: [provider("claude")], snapshots: ["claude": twoWindows], errors: [:], categories: [:],
+                now: now)[0])
+        #expect(tall.quotaLines == 3 && tall.height == 60)
+
+        // Resets without any window still make a block, as Forge keeps a reset-only provider.
+        let onlyResets = ProviderSnapshot(
+            providerID: "grok", displayName: "Grok",
+            lines: [.values(label: "Rate Limit Resets", values: [MetricValue(number: 1, kind: .count)])])
+        let resetsOnly = AgentsUsage.blocks(
+            providers: [provider("grok")], snapshots: ["grok": onlyResets], errors: [:], categories: [:], now: now)
+        if case .rows(let pools) = resetsOnly[0].state {
+            #expect(pools.isEmpty && resetsOnly[0].resets?.count == 1)
+        } else {
+            Issue.record("rows expected")
+        }
+    }
+}
+
 extension QuotaRow.Kind {
     static var allLabels: [String] { [QuotaRow.Kind.fiveHour, .week, .month].map(\.label) }
 }

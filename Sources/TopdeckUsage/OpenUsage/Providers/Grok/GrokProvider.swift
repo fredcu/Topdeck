@@ -98,6 +98,16 @@ final class GrokProvider: ProviderRuntime {
 
         let plan = await fetchPlanName(accessToken: state.token)
 
+        // Valid rate-limit reset cards, the same read Forge makes (a gRPC-Web call to grok.com,
+        // bounded to two seconds). This runs only from refresh(), so only while Grok is on; any
+        // failure leaves the count out and never touches the quota rows.
+        if let count = await remainingResetCards(accessToken: state.token) {
+            mapped.lines.append(.values(
+                label: "Rate Limit Resets",
+                values: [MetricValue(number: Double(count), kind: .count, label: "available")]
+            ))
+        }
+
         // Local spend tiles from completed session turns. Recorded Grok costs win when available;
         // older turns without a carried cost use the shared pricing store.
         var usageHistory: ProviderUsageHistory?
@@ -208,6 +218,15 @@ final class GrokProvider: ProviderRuntime {
             return tokenExpiry
         }
         return now().addingTimeInterval(60 * 60)
+    }
+
+    /// The valid rate-limit reset cards, or nil when grok.com doesn't answer within its two seconds
+    /// or replies with something else. Never fails the provider: the quota rows stay either way.
+    private func remainingResetCards(accessToken: String) async -> Int? {
+        guard let response = try? await usageClient.fetchRemainingResets(accessToken: accessToken) else {
+            return nil
+        }
+        return GrokUsageClient.validResetCards(response, now: now())
     }
 
     private func fetchPlanName(accessToken: String) async -> String? {

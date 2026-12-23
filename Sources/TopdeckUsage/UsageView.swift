@@ -186,6 +186,9 @@ private struct QuotaCell: View {
                                 row: $0, color: Deck.Provider.color(block.id), provider: block.name, pool: pool.name)
                         }
                     }
+                    if let resets = block.resets {
+                        ResetCardsBadge(resets: resets, color: Deck.Provider.color(block.id), provider: block.name)
+                    }
                 case .checking:
                     state("Checking…")
                 case .signIn:
@@ -203,6 +206,32 @@ private struct QuotaCell: View {
 
     private func state(_ text: String) -> some View {
         Text(text).deckText(.caption).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading).frame(height: 16)
+    }
+}
+
+/// A tool's valid rate-limit resets: the count beside a reset arrow in the tool's colour, one line of the
+/// quota block, with the known expiries in its tooltip. Shown only when above zero.
+private struct ResetCardsBadge: View {
+    let resets: ResetCards
+    let color: Color
+    let provider: String
+
+    var body: some View {
+        HStack(spacing: 3) {
+            Image(systemName: "arrow.counterclockwise").font(.system(size: 9, weight: .semibold))
+            Text("\(resets.count)").font(.system(size: 11, weight: .semibold).monospacedDigit())
+        }
+        .foregroundStyle(color)
+        .padding(.horizontal, 5)
+        .frame(height: 15)
+        .background(color.opacity(0.09), in: Capsule())
+        .overlay(Capsule().strokeBorder(color.opacity(0.2), lineWidth: 1))
+        .fixedSize()
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(height: 16)
+        .help(resets.tooltip ?? "")
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(provider), \(resets.count) valid reset cards")
     }
 }
 

@@ -59,11 +59,13 @@ struct ToolRow: Identifiable, Equatable {
     /// Nil when the tool has no quota to show.
     let quota: QuotaBlock?
 
-    /// How many lines the quota needs: one for each window and one for each named pool's caption, one for a
-    /// state, none without a block.
+    /// How many lines the quota needs: one for each window and one for each named pool's caption,
+    /// one for the resets badge when there is one, one for a state, none without a block.
     var quotaLines: Int {
         guard let quota else { return 0 }
-        if case .rows(let pools) = quota.state { return pools.reduce(0) { $0 + $1.lines } }
+        if case .rows(let pools) = quota.state {
+            return pools.reduce(0) { $0 + $1.lines } + (quota.resets == nil ? 0 : 1)
+        }
         return 1
     }
 
@@ -123,6 +125,18 @@ struct QuotaBlock: Identifiable, Equatable {
     let state: State
     /// Why a state is what it is, for its tooltip.
     let detail: String?
+    /// The valid rate-limit resets the tool reported, when above zero.
+    var resets: ResetCards? = nil
+}
+
+/// A tool's valid rate-limit resets, from its "Rate Limit Resets" row: how many it has, and when the
+/// known ones expire (empty when the provider doesn't say, as with Grok).
+struct ResetCards: Equatable {
+    let count: Int
+    /// The still-future expiry instants, oldest first; empty when none is known.
+    let expiries: [Date]
+    /// The badge's tooltip: when the known resets run out; nil when none is known.
+    let tooltip: String?
 }
 
 enum AgentsUsage {
@@ -316,10 +330,13 @@ enum AgentsUsage {
         categories: [String: ErrorCategory], now: Date
     ) -> [QuotaBlock] {
         providers.compactMap { provider -> QuotaBlock? in
-            let pools = snapshots[provider.id].map { AgentsUsage.pools(from: $0.meters, now: now) } ?? []
-            if !pools.isEmpty {
+            let snapshot = snapshots[provider.id]
+            let pools = snapshot.map { AgentsUsage.pools(from: $0.meters, now: now) } ?? []
+            let resets = snapshot.flatMap { resetCards(in: $0.lines, now: now) }
+            if !pools.isEmpty || resets != nil {
                 return QuotaBlock(
-                    id: provider.id, name: provider.name, state: .rows(pools), detail: errors[provider.id])
+                    id: provider.id, name: provider.name, state: .rows(pools), detail: errors[provider.id],
+                    resets: resets)
             }
             if let message = errors[provider.id] {
                 let signIn = [.notLoggedIn, .authExpired, .authInvalid].contains(categories[provider.id])
@@ -331,6 +348,39 @@ enum AgentsUsage {
             }
             return nil
         }
+    }
+
+    // MARK: Rate-limit resets
+
+    /// The valid rate-limit resets a provider reported: its "Rate Limit Resets" row, which Codex and
+    /// Claude already carry and Grok adds from grok.com. A count of zero, or no row, shows nothing.
+    static func resetCards(in lines: [MetricLine], now: Date) -> ResetCards? {
+        for line in lines {
+            guard case .values(let label, let values, _, let expiriesAt, _, _) = line,
+                label == "Rate Limit Resets",
+                let number = values.first(where: { $0.kind == .count })?.number,
+                number.isFinite, number >= 1
+            else { continue }
+            let expiries = expiriesAt.filter { $0 > now }.sorted()
+            return ResetCards(
+                count: Int(number.rounded(.down)), expiries: expiries, tooltip: resetTooltip(expiries, now: now))
+        }
+        return nil
+    }
+
+    /// When the known resets expire, relative to `now` as the table's reset times are: "Reset expires in
+    /// 2d 4h" for one, a numbered list under "Resets expire in:" for several. Nil with none still ahead.
+    static func resetTooltip(_ expiries: [Date], now: Date) -> String? {
+        let future = expiries.filter { $0 > now }.sorted()
+        guard !future.isEmpty else { return nil }
+        if future.count == 1 {
+            return Formatters.deadlineLabel("Reset expires", at: future[0], mode: .relative, now: now)
+        }
+        let entries = future.enumerated().compactMap { index, date in
+            Formatters.whenLabel(at: date, mode: .relative, now: now).map { "\(index + 1). \($0)" }
+        }
+        guard !entries.isEmpty else { return nil }
+        return (["Resets expire in:"] + entries).joined(separator: "\n")
     }
 }
 
