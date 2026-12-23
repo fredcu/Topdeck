@@ -104,7 +104,11 @@ struct UsageHistoryTests {
 
     private func savedDays(_ id: String) -> [String: UsageHistoryStore.Day] {
         guard case .saved(let file) = UsageHistoryStore.read(history) else { return [:] }
-        return file.providers[id] ?? [:]
+        return file.providers[id]?.days ?? [:]
+    }
+
+    private func entry(_ day: String, _ tokens: Int, _ cost: Double?) -> DailyUsageEntry {
+        DailyUsageEntry(date: day, totalTokens: tokens, costUSD: cost)
     }
 
     @Test func finishedDaysOutliveTheLogsTheyCameFrom() async {
@@ -237,7 +241,7 @@ struct UsageHistoryTests {
         #expect(savedDays("claude")[day(-1)] == .init(tokens: 100, costUSD: 1), "and saving carries on")
 
         let future = directory.appending(path: "future.json")
-        try Data(#"{"version":2,"providers":{}}"#.utf8).write(to: future)
+        try Data(#"{"version":3,"providers":{}}"#.utf8).write(to: future)
         #expect(UsageHistoryStore.read(future) == .unreadable, "another version's history is not read or overwritten")
     }
 
@@ -267,5 +271,67 @@ struct UsageHistoryTests {
 
         usage.setEnabled("claude", true)
         #expect(await eventually { !savedDays("claude").isEmpty }, "turning it on again saves them again")
+    }
+
+    /// A fix that dates usage to another day ships as a new scanner rule version: the days the scan
+    /// reports take its new figures even when they are smaller, so the moved usage is counted once.
+    @Test func aDayRecomputedUnderNewRulesReplacesTheOldDays() {
+        let today = day(0)
+        var history = UsageHistoryStore.History()
+        _ = UsageHistoryStore.saveCompletedDays(
+            provider: "antigravity",
+            fresh: [entry("2026-12-04", 1000, 5), entry("2026-12-05", 100, 1)],
+            today: today, rules: 1, timeZone: "Asia/Shanghai", into: &history)
+
+        let fixed = [entry("2026-12-04", 300, 1.5), entry("2026-12-05", 800, 4)]
+        let shown = UsageHistoryStore.merged(
+            fresh: fixed, saved: history.providers["antigravity"], today: today, rules: 2, timeZone: "Asia/Shanghai")
+        #expect(shown.reduce(0) { $0 + $1.totalTokens } == 1100, "the true total, not 1800")
+        #expect(shown.map(\.date) == ["2026-12-05", "2026-12-04"], "each day once")
+
+        #expect(
+            UsageHistoryStore.saveCompletedDays(
+                provider: "antigravity", fresh: fixed, today: today, rules: 2, timeZone: "Asia/Shanghai",
+                into: &history))
+        #expect(
+            history.providers["antigravity"]
+                == .init(
+                    rules: 2, timeZone: "Asia/Shanghai",
+                    days: [
+                        "2026-12-04": .init(tokens: 300, costUSD: 1.5), "2026-12-05": .init(tokens: 800, costUSD: 4),
+                    ]))
+
+        // A day the scan no longer reports is kept, under the new rules too.
+        _ = UsageHistoryStore.saveCompletedDays(
+            provider: "antigravity", fresh: [entry("2026-12-04", 300, 1.5)], today: today, rules: 2,
+            timeZone: "Asia/Shanghai", into: &history)
+        #expect(history.providers["antigravity"]?.days["2026-12-05"] == .init(tokens: 800, costUSD: 4))
+
+        // With the new rules recorded, fewer tokens again mean logs gone: the saved day stays.
+        _ = UsageHistoryStore.saveCompletedDays(
+            provider: "antigravity", fresh: [entry("2026-12-04", 200, 1)], today: today, rules: 2,
+            timeZone: "Asia/Shanghai", into: &history)
+        #expect(history.providers["antigravity"]?.days["2026-12-04"] == .init(tokens: 300, costUSD: 1.5))
+    }
+
+    /// The same logs regrouped under another time zone's days replace the old days instead of adding to them.
+    @Test func aTimeZoneChangeDoesNotCountUsageTwice() {
+        let today = day(0)
+        var history = UsageHistoryStore.History()
+        _ = UsageHistoryStore.saveCompletedDays(
+            provider: "claude", fresh: [entry("2026-12-04", 1000, 5), entry("2026-12-05", 100, 1)],
+            today: today, rules: 1, timeZone: "Asia/Shanghai", into: &history)
+
+        let regrouped = [entry("2026-12-04", 300, 1.5), entry("2026-12-05", 800, 4)]
+        let shown = UsageHistoryStore.merged(
+            fresh: regrouped, saved: history.providers["claude"], today: today, rules: 1, timeZone: "Australia/Sydney")
+        #expect(shown.reduce(0) { $0 + $1.totalTokens } == 1100, "not 1800")
+
+        #expect(
+            UsageHistoryStore.saveCompletedDays(
+                provider: "claude", fresh: regrouped, today: today, rules: 1, timeZone: "Australia/Sydney",
+                into: &history))
+        #expect(history.providers["claude"]?.timeZone == "Australia/Sydney")
+        #expect(history.providers["claude"]?.days["2026-12-04"] == .init(tokens: 300, costUSD: 1.5))
     }
 }

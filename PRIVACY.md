@@ -159,8 +159,9 @@ For each provider you turn on, Topdeck:
   the saved days are merged with the fresh scan and a day is counted once. The
   file is versioned JSON and is written atomically; if it can't be read it is
   moved aside, never destroyed, and usage carries on. Turning a provider off
-  deletes its saved days, including while a refresh is still running. For Cline
-  it reads `~/.cline/data/sessions`: only each
+  deletes its saved days, including while a refresh is still running; the one
+  thing kept is a file moved aside as `usage-history.unreadable*.json`. For
+  Cline it reads `~/.cline/data/sessions`: only each
   answer's id, time, model and token counts, line by line, never the
   conversation. If Cline's CLI is signed in, it also reads the access token in
   `~/.cline/data/settings/providers.json` (never refreshing or writing it) and

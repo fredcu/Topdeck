@@ -131,7 +131,13 @@ public final class UsageFeature: NotchFeature {
         }
         let today = DailyUsageAccumulator.dayKey(from: now())
         snapshots = (cached ?? [:]).filter { enabled.contains($0.key) }.mapValues { snapshot in
-            Self.restoring(snapshot, saved: saved.providers[snapshot.providerID] ?? [:], today: today)
+            // A cached result has no stamp of its own: it is merged under the saved days' stamp, so
+            // restoring never replaces a saved day with fewer tokens; the next scan does the recompute.
+            let saved = saved.providers[snapshot.providerID]
+            return Self.restoring(
+                snapshot, saved: saved, today: today,
+                rules: saved?.rules ?? UsageHistoryStore.ruleVersion,
+                timeZone: saved?.timeZone ?? TimeZone.current.identifier)
         }
     }
 
@@ -386,17 +392,19 @@ public final class UsageFeature: NotchFeature {
         {
             writeHistory()
         }
-        return Self.restoring(snapshot, saved: history.providers[snapshot.providerID] ?? [:], today: today)
+        return Self.restoring(snapshot, saved: history.providers[snapshot.providerID], today: today)
     }
 
     /// A snapshot whose daily series is its own days merged with the saved finished days: Forge's
     /// rule decides a day both carry, and today stays the snapshot's own. Days the snapshot gained
     /// only from the saved history are kept when a relaunch restores the results cache.
     private static func restoring(
-        _ snapshot: ProviderSnapshot, saved: [String: UsageHistoryStore.Day], today: String
+        _ snapshot: ProviderSnapshot, saved: UsageHistoryStore.ProviderHistory?, today: String,
+        rules: Int = UsageHistoryStore.ruleVersion, timeZone: String = TimeZone.current.identifier
     ) -> ProviderSnapshot {
         let days = UsageHistoryStore.merged(
-            fresh: snapshot.usageHistory?.series.daily ?? [], saved: saved, today: today)
+            fresh: snapshot.usageHistory?.series.daily ?? [], saved: saved, today: today, rules: rules,
+            timeZone: timeZone)
         guard !days.isEmpty else { return snapshot }
         var snapshot = snapshot
         if var history = snapshot.usageHistory {
