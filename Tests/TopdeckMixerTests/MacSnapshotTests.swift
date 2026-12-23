@@ -71,7 +71,10 @@ struct MacSnapshotTests {
                 report.adapterWatts = report.isPluggedIn ? 96 : nil
                 snapshot.power = power
                 if parts, let mac = power?.mac {
-                    snapshot.breakdown = PowerBreakdown(mac: mac, chip: mac * 0.52, display: mac * 0.17)
+                    snapshot.breakdown = PowerBreakdown(
+                        mac: mac,
+                        parts: .init(
+                            cpu: mac * 0.35, gpu: mac * 0.17, memory: mac * 0.12, neuralEngine: nil))
                 }
                 snapshot.pack = BatteryPack(millivolts: 12_900, milliamps: (power?.battery ?? 0) / 12.9 * 1000)
             }
@@ -201,7 +204,7 @@ struct MacSnapshotTests {
 
     @Test func thePowerScreenTellsTheMacsPartsApartWhenTheyAreKnown() throws {
         let performance = sample(power: PowerFlow(isPluggedIn: true, adapter: 61.4, battery: 26.2), parts: true)
-        #expect(performance.snapshot.breakdown?.chip == 18.3)
+        #expect(performance.snapshot.breakdown?.cpu == 12.3)
         let screen = MacScreen(
             performance: performance, mixer: mixer(), monitors: nil, admin: nil, enabled: Set(FeatureID.allCases),
             detail: { _ in AnyView(PowerScreen(performance: performance)) })

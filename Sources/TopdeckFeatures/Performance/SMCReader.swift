@@ -124,10 +124,6 @@ enum SMC {
     /// The battery pack's voltage in millivolts, and its current in milliamps, positive while it charges.
     static let packVoltageKey = "B0AV"
     static let packCurrentKey = "B0AC"
-    /// The power into the chip's own regulator, and the display backlight's across Apple silicon generations: M5,
-    /// earlier MacBook Pros, M4. Key names as macpow (k06a/macpow, MIT) lists them.
-    static let chipPowerKey = "PSVR"
-    static let displayPowerKeys = ["PBwo", "PDBR", "PBLR"]
     /// The accessory rails on the USB-C ports, `DnJV` in volts and `DnJI` in amps for channel n = 1...4: both are
     /// `flt `. An M5 MacBook Pro answers D1–D3 (D4 is absent) and reads 0 with nothing attached; key names as
     /// lingyired/status-trio lists them.
@@ -230,18 +226,6 @@ final class SMCReader: @unchecked Sendable {
 
     /// Watts coming in from the adapter.
     func adapterPower() -> Double? { read(SMC.adapterPowerKey) }
-
-    /// Watts the chip draws.
-    func chipPower() -> Double? { read(SMC.chipPowerKey) }
-
-    /// Watts the display's backlight draws, from the first key that says more than nothing: some Macs have one
-    /// that always reads 0.
-    func displayPower() -> Double? {
-        for key in SMC.displayPowerKeys {
-            if let watts = read(key), watts > 0 { return watts }
-        }
-        return nil
-    }
 
     /// The battery's voltage and current.
     func batteryPack() -> BatteryPack? {

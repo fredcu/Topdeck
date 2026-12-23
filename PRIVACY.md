@@ -90,9 +90,10 @@ Topdeck is local-first.
 - The Mac page reads the Mac's own counters (CPU, GPU, memory, disk and
   network totals, the busiest processes' names, temperatures, battery, power,
   and what its USB-C ports give the devices on them, with those devices' USB
-  product names) and
-  keeps the last minute in memory only while the page is on screen. It stores
-  and sends nothing. Its brightness slider talks to external monitors over DDC, or dims their picture.
+  product names). It reads CPU, GPU, ANE and DRAM power counters through
+  read-only IOReport while the Mac page is on screen. It keeps the last minute
+  in memory only while the page is on screen, stores nothing and sends nothing.
+  Its brightness slider talks to external monitors over DDC, or dims their picture.
 - The bars beside the camera while music plays move to a made-up pattern, not
   to the sound, and listen to nothing. Only the Sound tab listens to your
   Mac's audio output, to set each app's volume (macOS asks for "system audio

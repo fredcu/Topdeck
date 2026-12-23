@@ -270,10 +270,13 @@ are Rounded 22 (16 at 620×340) and it has no detail line. Nothing is shown when
 always add up: the Mac's own use is what comes in, less the battery and the devices. With more nodes than the height
 holds, the labels share it, their figures shrink to fit and the details are left out. Under it the battery's watts over the last minute (12.9 V, 2.03 A at the right),
 over a dashed zero: above it charges, below it drains. At 620×340 the figures are 20 and the details are left out.
-Left of the curve, sharing its row, what the Mac's share goes to, once the readings are confirmed on a real Mac (off
-until then, see the plan): "Mac" with its watts, an 8 point bar in yellow at 100, 55 and 30%, and under it Chip, Display
-and Other, each a dot, its name (11.5 tertiary) and its watts (Rounded 17, 15 at 620×340). A part the Mac doesn't measure
-is counted in Other; with neither, or with parts that can't be right, the curve has the row to itself.
+Left of the curve, sharing its row, what the Mac's share goes to: "Mac" with its watts, an 8 point bar in yellow at
+100, 80, 65, 50 and 30%, and under it CPU, GPU, Memory, optional Neural Engine, and Other in that order, each a dot,
+its name (11.5 tertiary) and its watts (Rounded 17, 15 at 620×340). The Neural Engine is shown from 0.1 W; below that
+its share stays in Other. A part the Mac doesn't measure is counted in Other; with no live parts, the curve has the row
+to itself. The only verified mapping is the M5 AppleT8142CLPC IDs on macOS 27; unsupported chips or OS versions show
+no split. The read-only IOReport counters are sampled while the Mac page is on screen, and a sample larger than the
+Mac figure leaves the last valid split in place.
 Changes ease over 0.3 seconds, or not at all with Reduce Motion; nothing flows. VoiceOver reads the diagram as one
 sentence for each part. When the figures go while it is open it says "Unavailable".
 

@@ -79,8 +79,10 @@ enum MacFormat {
     /// The Mac's parts by name, in the order they are drawn, each lighter than the one before.
     static func parts(_ breakdown: PowerBreakdown) -> [(name: String, watts: Double, strength: Double)] {
         var parts: [(name: String, watts: Double, strength: Double)] = []
-        if let chip = breakdown.chip { parts.append(("Chip", chip, 1)) }
-        if let display = breakdown.display { parts.append(("Display", display, 0.55)) }
+        if let cpu = breakdown.cpu { parts.append(("CPU", cpu, 1)) }
+        if let gpu = breakdown.gpu { parts.append(("GPU", gpu, 0.8)) }
+        if let memory = breakdown.memory { parts.append(("Memory", memory, 0.65)) }
+        if let neuralEngine = breakdown.neuralEngine { parts.append(("Neural Engine", neuralEngine, 0.5)) }
         parts.append(("Other", breakdown.other, 0.3))
         return parts
     }

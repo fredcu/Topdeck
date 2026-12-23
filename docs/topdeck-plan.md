@@ -172,14 +172,28 @@ summary (what failed, what has updates, else the busiest process), and the Syste
 
 ## Power
 
-Fred approved reading power through the same read-only SMC call (2026-12-23): the adapter's watts (`PDTR`), the
-battery's voltage and current (`B0AV`, `B0AC`), and later the chip's and the display backlight's. Nothing is written, and
-charging is not controlled. Without the keys the battery's figure comes from its registry entry, which is up to a minute
-old, and with neither the page shows no watts. Three stages: the watts on the Mac page's Battery card; a Power screen
-over the page that shows how the adapter's power is split; what the Mac itself uses, by chip, display and the rest.
+Fred approved read-only SMC power reads (2026-12-23): adapter watts (`PDTR`), battery voltage and current (`B0AV`,
+`B0AC`), and USB-C port rails (`DnJV`, `DnJI`). Nothing is written and charging is not controlled. The battery's
+registry entry is the fallback and can be up to a minute old. The Power screen shows how the adapter's power is split,
+then what the Mac itself uses, by measured CPU, GPU, memory and the rest.
 
-The Mac's own use is the adapter's power less the battery's, not the SMC's system total (`PSTR`), which other projects
-measured a second behind. No IOReport, so CPU and GPU are not told apart, and no per-app watts.
+The Mac's own use is the adapter's power less the battery and USB-C output, not the SMC's system total (`PSTR`), which
+is about a second behind. In 20-second medians with a device charging from a port, PSTR / Mac figure was 24.23 / 15.86 W
+at rest and 22.86 / 14.65 W under GPU load. With idle ports, the values were 19.38 / 19.28 W at rest and 25.56 / 25.42 W
+under CPU load; PSTR was within 0.2 W of the Mac figure. It includes port output when a device is powered, so it is a
+comparison and not the denominator. On the Mac17,3 (M5, AppleT8142CLPC), read-only AppleCLPC energy counters from
+`/usr/lib/libIOReport.dylib` distinguish CPU, GPU, ANE and DRAM. The library and symbols are loaded dynamically; the
+split is hidden if they are unavailable, the chip or OS is unknown, or no valid parts are read. A frozen counter is
+left out while the live parts remain visible.
+The verified IDs are for macOS 27; GPU and ANE IDs differ on macOS 26. Counters report nJ, converted to watts from
+successive readings. Only advancing counters appear. Neural Engine appears from 0.1 W; below that its share stays in
+Other. Other is the Mac figure less the visible measured parts, so the rows add up. A sample whose parts exceed the Mac
+figure is ignored and the last valid split stays visible. Display backlight is not a row: `PBwo` and `PDBR` are absent,
+and `PBLR` reads about 0.01 W. No per-app watts.
+
+On this Mac, CPU measured 0.3–0.7 W in a quiet window, 13.5 W with `yes` x4, then 8.4 W with other work running.
+GPU moved 0 → 4.43 → 0 W and ANE 0 → 1.12 → 0 W under a GPU load. DRAM moved 0.89 → 1.78 → 0.63 W. The parts
+stayed below the Mac figure except for two one-second samples while load changed; those samples are discarded.
 
 What goes out to the devices on the USB-C ports is taken off as well: the Mac's own use is what comes in, less the
 battery's charge and less the ports' output, on the adapter and on the battery. The live reading is the SMC's port
@@ -197,17 +211,13 @@ has output and never on its own; everything is read only while the Mac page is o
 Figures that cannot be of one moment (a port output more than the adapter gives, or more than the battery gives when
 it is the only source) give no flow, and the tracker rides them out as it does the others.
 
-Needs a real Mac with a phone attached: that a rail rises to about the phone's 8.9 W within a second and matches the
-registry, the rails' figure against `PowerOutDetails.Watts`, which `Port-USB-C@n` owns which channel on a Mac with
-more than two USB-C ports (this one shows @1 and @2 for three answering channels, so a third is "USB-C"), and the
-`PowerOutDetails` fallback, which this Mac does not publish.
+Confirmed on 2026-12-23 with an iPad on port 1: D1JV read 5.115 V and D1JI read 2.099 A, or 10.74 W, against
+10736 mW in `PowerOutDetails`. Remaining real-Mac checks: which channel owns each port beyond the observed D1/D2
+mapping (this Mac has three answering channels but only @1 and @2 mappings, so the third displays as "USB-C"), and
+fallback behavior when no SMC rail answers.
 
-The split by chip (`PSVR`), display backlight (`PBwo`, `PDBR` or `PBLR`) and the rest is built but off until those keys
-are confirmed on a real Mac: `defaults write net.icuai.topdeck powerBreakdown -bool YES` turns it on there. Once they
-are, drop the switch.
-
-Needs a real Mac: that the keys exist and change about once a second, the figures after the cable goes in and out,
-an adapter that is too small, and waking with the notch pinned open.
+Needs a real Mac: the IOReport mapping on other chips and OS versions, figures after the cable goes in and out, an
+adapter that is too small, and waking with the notch pinned open.
 
 Batch 4 of round 3 (`round3-record`) adds window and screen recording and the video editor (`Editor3`), adapted from Snapzy
 (BSD-3-Clause, commit `77d3d3feb7f4`; the clone is deleted when the batch is done). Recording is ScreenCaptureKit into

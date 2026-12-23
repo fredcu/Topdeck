@@ -29,11 +29,7 @@ final class Sampler: SnapshotSource, @unchecked Sendable {
     private var spaceAge = 0
     private var power = PowerTracker()
     private var parts = BreakdownTracker()
-    private let showsBreakdown: Bool
-
-    init(showsBreakdown: Bool = UserDefaults.standard.bool(forKey: PowerBreakdown.defaultsKey)) {
-        self.showsBreakdown = showsBreakdown
-    }
+    private var ioReport: IOReportPowerReader?
 
     func read() -> PerformanceFeature.Snapshot {
         if !isSetUp {
@@ -41,6 +37,7 @@ final class Sampler: SnapshotSource, @unchecked Sendable {
             layout = Probes.coreLayout()
             sensors = TemperatureSensors()
             smc = SMCReader()
+            ioReport = IOReportPowerReader()
             snapshot.chipName = Probes.chipName()
         }
         smc?.startRound()
@@ -94,8 +91,10 @@ final class Sampler: SnapshotSource, @unchecked Sendable {
                     isPluggedIn: battery.isPluggedIn, adapter: smc?.adapterPower(), battery: next.pack?.watts,
                     gauge: battery.gaugeWatts, devices: devices), at: now)
         }
-        if showsBreakdown, next.battery != nil {
-            next.breakdown = parts.update(mac: next.power?.mac, chip: smc?.chipPower(), display: smc?.displayPower())
+        if next.battery != nil {
+            next.breakdown = parts.update(mac: next.power?.mac, parts: ioReport?.read())
+        } else {
+            next.breakdown = nil
         }
         last = current
         snapshot = next

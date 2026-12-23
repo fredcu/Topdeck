@@ -287,40 +287,86 @@ struct PowerScreenTests {
 /// What the Mac's share goes to.
 struct PowerBreakdownTests {
     @Test func thePartsAddUpToTheMac() throws {
-        let parts = try #require(PowerBreakdown(mac: 35.2, chip: 18.42, display: 6.07))
-        #expect(parts.chip == 18.4 && parts.display == 6.1 && parts.other == 10.7)
+        let parts = try #require(
+            PowerBreakdown(
+                mac: 35.2,
+                parts: .init(cpu: 18.42, gpu: 6.07, memory: 4.1, neuralEngine: 0.6)))
+        #expect(parts.cpu == 18.4 && parts.gpu == 6.1 && parts.memory == 4.1)
+        #expect(parts.neuralEngine == 0.6 && parts.other == 6)
+        #expect(MacFormat.parts(parts).map(\.name) == ["CPU", "GPU", "Memory", "Neural Engine", "Other"])
     }
 
     @Test func aPartThatIsNotMeasuredIsInOther() throws {
-        let chip = try #require(PowerBreakdown(mac: 20, chip: 12, display: nil))
-        #expect(chip.display == nil && chip.other == 8)
-        let dead = try #require(PowerBreakdown(mac: 20, chip: 0, display: 5))
-        #expect(dead.chip == nil && dead.other == 15, "a sensor that reads nothing")
-        #expect(PowerBreakdown(mac: 20, chip: nil, display: 0) == nil)
-        #expect(PowerBreakdown(mac: 0, chip: 5, display: 5) == nil)
-        #expect(MacFormat.parts(chip).map(\.name) == ["Chip", "Other"])
-        #expect(MacFormat.parts(dead).map(\.name) == ["Display", "Other"])
+        let cpu = try #require(PowerBreakdown(mac: 20, parts: .init(cpu: 12, gpu: nil, memory: nil, neuralEngine: nil)))
+        #expect(cpu.gpu == nil && cpu.memory == nil && cpu.other == 8)
+        let neural = try #require(
+            PowerBreakdown(
+                mac: 20,
+                parts: .init(cpu: 12, gpu: nil, memory: nil, neuralEngine: 0.05)))
+        #expect(neural.neuralEngine == nil && neural.other == 8, "a quiet Neural Engine is in Other")
+        #expect(MacFormat.parts(neural).map(\.name) == ["CPU", "Other"])
+        #expect(PowerBreakdown(mac: 20, parts: .init(cpu: nil, gpu: nil, memory: nil, neuralEngine: nil)) == nil)
+        #expect(PowerBreakdown(mac: 0, parts: .init(cpu: 5, gpu: 5, memory: nil, neuralEngine: nil)) == nil)
     }
 
-    @Test func partsThatAreAMomentAheadGetWhatIsLeft() throws {
-        let parts = try #require(PowerBreakdown(mac: 10, chip: 9, display: 4))
-        #expect(parts.chip == 9 && parts.display == 1 && parts.other == 0)
+    @Test func thePartsNeverAddUpToMoreThanTheMac() throws {
+        #expect(
+            PowerBreakdown(mac: 10, parts: .init(cpu: 9, gpu: 4, memory: nil, neuralEngine: nil)) == nil)
+        let parts = try #require(
+            PowerBreakdown(mac: 10, parts: .init(cpu: 9, gpu: 1, memory: nil, neuralEngine: nil)))
+        #expect(parts.cpu == 9 && parts.gpu == 1 && parts.other == 0)
     }
 
-    @Test func thePartsAreAveragedOverAFewSeconds() {
+    @Test func aMissingOrFrozenCounterIsNotShown() {
+        var tracker = IOReportPowerTracker()
+        let start = Date(timeIntervalSinceReferenceDate: 0)
+        #expect(
+            tracker.update(
+                [IOReportPowerTracker.cpu: 1_000_000_000, IOReportPowerTracker.gpu: 2_000_000_000], at: start
+            ).isEmpty, "the first sample is only a baseline")
+        #expect(
+            tracker.update(
+                [
+                    IOReportPowerTracker.cpu: 1_000_000_001,
+                    IOReportPowerTracker.gpu: 2_000_000_002,
+                ], at: start.addingTimeInterval(1)) == [
+                    IOReportPowerTracker.cpu: 1e-9, IOReportPowerTracker.gpu: 2e-9,
+                ])
+        #expect(
+            tracker.update(
+                [IOReportPowerTracker.cpu: 1_000_000_002], at: start.addingTimeInterval(2)) == [
+                    IOReportPowerTracker.cpu: 1e-9
+                ], "a missing channel is omitted")
+        #expect(
+            tracker.update(
+                [IOReportPowerTracker.cpu: 1_000_000_002], at: start.addingTimeInterval(3)
+            ).isEmpty, "a frozen counter is not zero watts")
+    }
+
+    @Test func aCounterThatResetsStartsAgain() {
+        var tracker = IOReportPowerTracker()
+        let start = Date(timeIntervalSinceReferenceDate: 0)
+        _ = tracker.update([IOReportPowerTracker.cpu: 10], at: start)
+        #expect(
+            tracker.update([IOReportPowerTracker.cpu: 5], at: start.addingTimeInterval(1)).isEmpty, "it reset")
+        #expect(
+            tracker.update([IOReportPowerTracker.cpu: 6], at: start.addingTimeInterval(2))[IOReportPowerTracker.cpu]
+                == 1e-9)
+        #expect(IOReportPowerTracker.watts(before: 10, after: 5, seconds: 1) == nil)
+        #expect(IOReportPowerTracker.watts(before: .max, after: 0, seconds: 1) == nil, "a wrapped counter resets")
+    }
+
+    @Test func theLastGoodSplitStaysWhenASampleCannotBeRight() {
         var tracker = BreakdownTracker()
-        #expect(tracker.update(mac: 30, chip: 10, display: 2)?.chip == 10)
-        #expect(tracker.update(mac: 30, chip: 20, display: nil)?.chip == 15)
-        #expect(tracker.update(mac: 40, chip: nil, display: 4)?.display == 3, "a missed reading doesn't count as 0")
-        #expect(tracker.update(mac: nil, chip: 10, display: 2) == nil, "nothing to split")
-        for _ in 0..<BreakdownTracker.window { _ = tracker.update(mac: 30, chip: 12, display: 2) }
-        #expect(tracker.update(mac: 30, chip: 12, display: 2)?.other == 16)
-    }
-
-    @Test func partsThatCannotBeRightAreLeftOut() {
-        var tracker = BreakdownTracker()
-        #expect(tracker.update(mac: 10, chip: 300, display: 2) == nil, "not this Mac's chip")
-        var mute = BreakdownTracker()
-        #expect(mute.update(mac: 10, chip: 9000, display: nil) == nil)
+        let good = tracker.update(
+            mac: 30, parts: .init(cpu: 10, gpu: 5, memory: nil, neuralEngine: nil))
+        #expect(good?.cpu == 10 && good?.gpu == 5 && good?.other == 15)
+        #expect(
+            tracker.update(mac: 30, parts: .init(cpu: 30, gpu: 5, memory: nil, neuralEngine: nil)) == good,
+            "the parts cannot be more than the whole")
+        #expect(
+            tracker.update(mac: nil, parts: .init(cpu: 10, gpu: 5, memory: nil, neuralEngine: nil)) == nil,
+            "missing readings hide the split")
+        #expect(tracker.update(mac: 30, parts: nil) == nil, "a frozen set of counters hides the split")
     }
 }
