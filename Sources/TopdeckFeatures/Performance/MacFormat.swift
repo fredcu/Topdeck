@@ -86,6 +86,7 @@ enum MacFormat {
     }
 
     /// The whole diagram in words: "Adapter 61.4 watts. Mac 35.2 watts. Battery charging at 26.2 watts, 42 percent."
+    /// Each device the Mac powers comes after the battery: "iPhone 8.9 watts."
     static func spokenFlow(_ flow: PowerFlow, percent: Int?) -> String {
         var parts: [String] = []
         if flow.isPluggedIn, let adapter = flow.adapter { parts.append("Adapter \(tenths(adapter)) watts") }
@@ -97,6 +98,7 @@ enum MacFormat {
             case .assisting, .onBattery: "draining at \(tenths(flow.battery)) watts"
             }
         parts.append("Battery \(state)" + (percent.map { ", \($0) percent" } ?? ""))
+        for device in flow.devices { parts.append("\(device.name) \(tenths(device.watts)) watts") }
         if flow.fallsShort { parts.append("The adapter falls short") }
         return parts.joined(separator: ". ") + "."
     }

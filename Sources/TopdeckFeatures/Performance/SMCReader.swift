@@ -128,6 +128,12 @@ enum SMC {
     /// earlier MacBook Pros, M4. Key names as macpow (k06a/macpow, MIT) lists them.
     static let chipPowerKey = "PSVR"
     static let displayPowerKeys = ["PBwo", "PDBR", "PBLR"]
+    /// The accessory rails on the USB-C ports, `DnJV` in volts and `DnJI` in amps for channel n = 1...4: both are
+    /// `flt `. An M5 MacBook Pro answers D1–D3 (D4 is absent) and reads 0 with nothing attached; key names as
+    /// lingyired/status-trio lists them.
+    static let portChannels = 1...4
+    static func portVoltageKey(_ channel: Int) -> String { "D\(channel)JV" }
+    static func portCurrentKey(_ channel: Int) -> String { "D\(channel)JI" }
 
     /// The mean of the readings that can be a temperature, 1 to 150°: a sleeping sensor reads 0 and a broken one
     /// something absurd.
@@ -240,6 +246,22 @@ final class SMCReader: @unchecked Sendable {
     /// The battery's voltage and current.
     func batteryPack() -> BatteryPack? {
         BatteryPack(millivolts: read(SMC.packVoltageKey), milliamps: read(SMC.packCurrentKey))
+    }
+
+    /// Watts each USB-C port gives the device on it: `DnJV` × `DnJI` for channel n = 1...4. Nil when none of those
+    /// keys answer, as on a Mac that has no rails, so that the battery's own `PowerOutDetails` stands in; empty
+    /// when they answer and every port idles. A channel whose two keys do not both answer, or whose product
+    /// cannot be one port's output, is left out.
+    func portOutputs() -> [PortOutput]? {
+        var answered = false
+        var outputs: [PortOutput] = []
+        for channel in SMC.portChannels {
+            let volts = read(SMC.portVoltageKey(channel))
+            let amps = read(SMC.portCurrentKey(channel))
+            if volts != nil || amps != nil { answered = true }
+            if let output = PortOutput(channel: channel, volts: volts, amps: amps) { outputs.append(output) }
+        }
+        return answered ? outputs : nil
     }
 
     /// The key's size and type. That the Mac has no such key is remembered; a call that failed is not, so the key

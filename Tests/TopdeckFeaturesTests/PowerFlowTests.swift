@@ -122,6 +122,15 @@ struct PowerScreenTests {
 
     private func thickness(_ span: ClosedRange<CGFloat>) -> CGFloat { span.upperBound - span.lowerBound }
 
+    /// Whether two ribbons swap places between the two sides: the order they leave their sources in has to be the
+    /// order they arrive at their sinks in.
+    private func crosses(_ layout: PowerFlowLayout) -> Bool {
+        let links = layout.links
+        return !zip(links, links.dropFirst()).allSatisfy {
+            $0.start.upperBound <= $1.start.lowerBound && $0.end.upperBound <= $1.end.lowerBound
+        }
+    }
+
     @Test func chargingSplitsTheAdapterBetweenTheMacAndTheBattery() throws {
         let charging = try layout(true, 60, 15)
         #expect(charging.links.map(\.id) == ["adapter-mac", "adapter-battery"])
@@ -181,6 +190,63 @@ struct PowerScreenTests {
         #expect(PowerCurve.curve([3], in: size).points.isEmpty, "one value is no line")
     }
 
+    @Test func aDeviceTheMacPowersIsABranchOfTheDiagramBesideTheMac() throws {
+        let phone = PoweredDevice(channel: 1, name: "iPhone", watts: 8.9)
+        let charging = try #require(PowerFlow(isPluggedIn: true, adapter: 61.4, battery: 26.2, devices: [phone]))
+        let layout = PowerFlowLayout(charging, height: 124, gap: 24)
+        #expect(layout.links.map(\.id) == ["adapter-mac", "adapter-battery", "adapter-device(1)"])
+        #expect(layout.nodes.filter(\.isSource).map(\.kind) == [.adapter])
+        #expect(layout.nodes.filter { !$0.isSource }.map(\.kind) == [.mac, .battery, .device(1)])
+        // Each ribbon is as thick as its watts: 26.3, 26.2 and 8.9 of 61.4, in 76 points.
+        #expect(layout.links.map { (thickness($0.start) * 100).rounded() / 100 } == [32.55, 32.43, 11.02])
+        #expect(layout.nodes.first { $0.isSource }?.span == 24...100, "centred beside them")
+        let sinks = layout.nodes.filter { !$0.isSource }
+        #expect(sinks.map { ($0.span.lowerBound * 100).rounded() / 100 } == [0, 56.55, 112.98])
+    }
+
+    @Test func twoDevicesAreTwoBranchesAndNoneOfTheRibbonsCross() throws {
+        let phone = PoweredDevice(channel: 1, name: "iPhone", watts: 8.9)
+        let watch = PoweredDevice(channel: 3, name: "USB-C", watts: 2.5)
+        let charging = try #require(
+            PowerFlow(isPluggedIn: true, adapter: 61.4, battery: 26.2, devices: [phone, watch]))
+        let layout = PowerFlowLayout(charging, height: 124, gap: 16)
+        #expect(
+            layout.links.map(\.id) == ["adapter-mac", "adapter-battery", "adapter-device(1)", "adapter-device(3)"])
+        #expect(layout.nodes.filter { !$0.isSource }.map(\.kind) == [.mac, .battery, .device(1), .device(3)])
+        #expect(!crosses(layout))
+        #expect(charging.mac == 23.8 && charging.portOutput == 11.4, "the adapter's adds up")
+
+        let battery = try #require(PowerFlow(isPluggedIn: false, adapter: nil, battery: -20, devices: [phone]))
+        let onBattery = PowerFlowLayout(battery, height: 124, gap: 24)
+        #expect(onBattery.links.map(\.id) == ["battery-mac", "battery-device(1)"])
+        #expect(onBattery.nodes.map(\.kind) == [.battery, .mac, .device(1)])
+        #expect(!crosses(onBattery))
+
+        let assisting = try #require(PowerFlow(isPluggedIn: true, adapter: 87.7, battery: -16.9, devices: [phone]))
+        let short = PowerFlowLayout(assisting, height: 124, gap: 24)
+        #expect(short.links.map(\.id) == ["adapter-device(1)", "adapter-mac", "battery-mac"])
+        #expect(short.nodes.filter(\.isSource).map(\.kind) == [.adapter, .battery])
+        #expect(short.nodes.filter { !$0.isSource }.map(\.kind) == [.device(1), .mac])
+        #expect(assisting.mac == 95.7 && !crosses(short))
+        // The adapter gives the device its 8.9 W and the Mac 78.8, and the battery the other 16.9: 104.6 in all.
+        let widths = short.links.map { thickness($0.start) }
+        #expect(abs(widths[0] - (124 - 48) * 8.9 / 104.6) < 0.01)
+        #expect(abs(widths[1] - (124 - 48) * 78.8 / 104.6) < 0.01)
+        #expect(abs(widths[2] - (124 - 48) * 16.9 / 104.6) < 0.01)
+    }
+
+    @Test func labelsShareTheHeightWhenThereAreMoreNodesThanItHolds() {
+        let nodes = (0..<4).map { index in
+            PowerFlowLayout.Node(
+                kind: .device(index + 1), isSource: false, span: CGFloat(index * 10)...CGFloat(index * 10 + 8))
+        }
+        let apart = PowerFlowLayout.labelCenters(nodes, label: 20, height: 124)
+        #expect(zip(apart, apart.dropFirst()).allSatisfy { $1 - $0 >= 20 })
+        let tight = PowerFlowLayout.labelCenters(nodes, label: 60, height: 124)
+        #expect(tight.first == 30 && tight.last == 94, "inside the height")
+        #expect(zip(tight, tight.dropFirst()).allSatisfy { abs(($1 - $0) - 64.0 / 3) < 0.001 })
+    }
+
     @Test func theFiguresAndTheirWords() throws {
         #expect(MacFormat.tenths(35.2) == "35.2" && MacFormat.signedTenths(26.2) == "+26.2")
         #expect(MacFormat.signedTenths(-16.9) == "−16.9")
@@ -196,6 +262,13 @@ struct PowerScreenTests {
         #expect(
             MacFormat.spokenFlow(idle, percent: 80)
                 == "Adapter 19.0 watts. Mac 19.0 watts. Battery at rest, 80 percent.")
+        let withPhone = try #require(
+            PowerFlow(
+                isPluggedIn: true, adapter: 61.4, battery: 26.2,
+                devices: [PoweredDevice(channel: 1, name: "iPhone", watts: 8.9)]))
+        #expect(
+            MacFormat.spokenFlow(withPhone, percent: 42)
+                == "Adapter 61.4 watts. Mac 26.3 watts. Battery charging at 26.2 watts, 42 percent. iPhone 8.9 watts.")
     }
 
     @Test func theHistoryKeepsTheBatterysPowerWithItsSign() {

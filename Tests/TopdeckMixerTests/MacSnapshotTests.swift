@@ -181,6 +181,24 @@ struct MacSnapshotTests {
         }
     }
 
+    @Test func thePowerScreenShowsEachPoweredDeviceAsABranchOfTheDiagram() throws {
+        let phone = PoweredDevice(channel: 1, name: "iPhone", watts: 8.9)
+        let watch = PoweredDevice(channel: 3, name: "USB-C", watts: 0.64)
+        let flows: [(String, PowerFlow?)] = [
+            ("none", PowerFlow(isPluggedIn: true, adapter: 61.4, battery: 26.2)),
+            ("phone", PowerFlow(isPluggedIn: true, adapter: 61.4, battery: 26.2, devices: [phone])),
+            ("two", PowerFlow(isPluggedIn: true, adapter: 61.4, battery: 26.2, devices: [phone, watch])),
+            ("battery", PowerFlow(isPluggedIn: false, adapter: nil, battery: -14.3, devices: [phone])),
+        ]
+        for (name, flow) in flows {
+            let performance = sample(power: flow)
+            let screen = MacScreen(
+                performance: performance, mixer: mixer(), monitors: nil, admin: nil, enabled: Set(FeatureID.allCases),
+                detail: { _ in AnyView(PowerScreen(performance: performance)) })
+            try render(screen, name: "Power-devices-\(name)", detail: .performance)
+        }
+    }
+
     @Test func thePowerScreenTellsTheMacsPartsApartWhenTheyAreKnown() throws {
         let performance = sample(power: PowerFlow(isPluggedIn: true, adapter: 61.4, battery: 26.2), parts: true)
         #expect(performance.snapshot.breakdown?.chip == 18.3)

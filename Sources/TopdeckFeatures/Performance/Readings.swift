@@ -136,6 +136,9 @@ struct BatteryReport: Equatable, Sendable {
     var minutesToFull: Int?
     /// Watts into the battery, negative while it drains, as the registry last had them: up to a minute old.
     var gaugeWatts: Double?
+    /// What the ports give the devices on them, from the battery's own `PowerOutDetails`: in watts, up to a minute
+    /// old, and it stands in for the SMC's rails only where those do not answer.
+    var portOutputs: [PortOutput] = []
 
     /// What is left of the capacity when new, in whole percent. macOS's own figure in Settings can
     /// differ by a point or two.
@@ -170,6 +173,7 @@ struct BatteryReport: Equatable, Sendable {
         gaugeWatts =
             BatteryPack(
                 millivolts: signed("Voltage"), milliamps: signed("InstantAmperage") ?? signed("Amperage"))?.watts
+        portOutputs = PortOutput.details(from: registry["PowerOutDetails"])
     }
 }
 

@@ -181,6 +181,27 @@ over the page that shows how the adapter's power is split; what the Mac itself u
 The Mac's own use is the adapter's power less the battery's, not the SMC's system total (`PSTR`), which other projects
 measured a second behind. No IOReport, so CPU and GPU are not told apart, and no per-app watts.
 
+What goes out to the devices on the USB-C ports is taken off as well: the Mac's own use is what comes in, less the
+battery's charge and less the ports' output, on the adapter and on the battery. The live reading is the SMC's port
+rails, `DnJV` (volts) × `DnJI` (amps), `flt ` each, for channels 1...4 (key names, the 0.20 W idle floor and the
+channel order from lingyired/status-trio, Apache-2.0, pull requests #206 and #306, and k06a/macpow, MIT; no code
+copied). Channels number the USB-C ports in `PortNumber` order; MagSafe, HDMI and the card slot take none. An M5
+MacBook Pro (Mac17,3) answers D1–D3, D4 is absent, and all three read 0 with nothing attached. When none of those keys
+answer, the battery entry's `PowerOutDetails` ports stand in, their `Watts` in milliwatts and about a minute old;
+`PDPowermW` is the power a port negotiated, not what it draws, and is never read. Outputs under 0.20 W and values that
+cannot be one port's are left out, and so is the port the Mac itself charges from: the `IOPortFeaturePowerSource` with
+a `WinningPowerSourceOption` sits under that port's `Port-USB-C@n`. Each powered port is a branch of the diagram,
+named from the `IOUSBHostDevice` on it (`USB Product Name`; hubs and billboards left out; "iPhone +1" when a port
+carries more than one), or "USB-C" when its port cannot be matched to a device. The registry is read only when a port
+has output and never on its own; everything is read only while the Mac page is on screen, like the rest of the page.
+Figures that cannot be of one moment (a port output more than the adapter gives, or more than the battery gives when
+it is the only source) give no flow, and the tracker rides them out as it does the others.
+
+Needs a real Mac with a phone attached: that a rail rises to about the phone's 8.9 W within a second and matches the
+registry, the rails' figure against `PowerOutDetails.Watts`, which `Port-USB-C@n` owns which channel on a Mac with
+more than two USB-C ports (this one shows @1 and @2 for three answering channels, so a third is "USB-C"), and the
+`PowerOutDetails` fallback, which this Mac does not publish.
+
 The split by chip (`PSVR`), display backlight (`PBwo`, `PDBR` or `PBLR`) and the rest is built but off until those keys
 are confirmed on a real Mac: `defaults write net.icuai.topdeck powerBreakdown -bool YES` turns it on there. Once they
 are, drop the switch.

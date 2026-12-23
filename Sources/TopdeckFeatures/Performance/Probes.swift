@@ -182,6 +182,75 @@ enum Probes {
         return sysctlbyname(name, &value, &size, nil, 0) == 0 ? Int(value) : nil
     }
 
+    /// The USB-C ports, the USB devices on them and the port the Mac itself draws power from, from the read-only
+    /// registry: `Port-USB-C` services (`PortDescription`, `PortNumber`), `IOUSBHostDevice` (`USB Product Name`,
+    /// `bDeviceClass`, `locationID`, and the `UsbIOPort` of its port), and the `IOPortFeaturePowerSource` with a
+    /// `WinningPowerSourceOption`, under the port the adapter feeds.
+    static func usbPortTopology() -> USBPortTopology {
+        let usbCPorts = registryServices(IOServiceNameMatching("Port-USB-C")) { entry in
+            portNode(entry)
+        }
+        let devices = registryServices(IOServiceMatching("IOUSBHostDevice")) { entry -> USBPortTopology.DeviceNode? in
+            guard let name = registryProperty(entry, "USB Product Name") as? String,
+                let path = registryAncestor(of: entry, depth: 8, { registryProperty($0, "UsbIOPort") as? String }),
+                let port = path.split(separator: "/").last.map(String.init)
+            else { return nil }
+            return USBPortTopology.DeviceNode(
+                port: port, name: name,
+                deviceClass: (registryProperty(entry, "bDeviceClass") as? NSNumber)?.intValue,
+                locationID: (registryProperty(entry, "locationID") as? NSNumber)?.intValue ?? 0)
+        }
+        let inputPort = registryServices(IOServiceMatching("IOPortFeaturePowerSource")) { entry in
+            registryProperty(entry, "WinningPowerSourceOption") == nil
+                ? nil : registryAncestor(of: entry, depth: 3, portNode)
+        }.first
+        return USBPortTopology.make(usbCPorts: usbCPorts, devices: devices, inputPort: inputPort)
+    }
+
+    private static func portNode(_ entry: io_registry_entry_t) -> USBPortTopology.PortNode? {
+        guard let description = registryProperty(entry, "PortDescription") as? String,
+            let number = (registryProperty(entry, "PortNumber") as? NSNumber)?.intValue
+        else { return nil }
+        return USBPortTopology.PortNode(description: description, number: number)
+    }
+
+    private static func registryProperty(_ entry: io_registry_entry_t, _ key: String) -> Any? {
+        IORegistryEntryCreateCFProperty(entry, key as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue()
+    }
+
+    /// Every service `matching` finds, transformed, each released as soon as it has been read.
+    private static func registryServices<T>(_ matching: CFMutableDictionary?, _ transform: (io_registry_entry_t) -> T?)
+        -> [T]
+    {
+        guard let matching else { return [] }
+        var iterator: io_iterator_t = 0
+        guard IOServiceGetMatchingServices(kIOMainPortDefault, matching, &iterator) == KERN_SUCCESS else { return [] }
+        defer { IOObjectRelease(iterator) }
+        var found: [T] = []
+        while case let entry = IOIteratorNext(iterator), entry != 0 {
+            if let value = transform(entry) { found.append(value) }
+            IOObjectRelease(entry)
+        }
+        return found
+    }
+
+    /// `entry`'s own value, else that of up to `depth` parents in the service plane.
+    private static func registryAncestor<T>(
+        of entry: io_registry_entry_t, depth: Int, _ match: (io_registry_entry_t) -> T?
+    ) -> T? {
+        IOObjectRetain(entry)
+        var current = entry
+        defer { IOObjectRelease(current) }
+        for _ in 0...depth {
+            if let found = match(current) { return found }
+            var parent: io_registry_entry_t = 0
+            guard IORegistryEntryGetParentEntry(current, kIOServicePlane, &parent) == KERN_SUCCESS else { return nil }
+            IOObjectRelease(current)
+            current = parent
+        }
+        return nil
+    }
+
     private static func registryProperties(matching service: String) -> [[String: Any]] {
         var iterator: io_iterator_t = 0
         guard let matching = IOServiceMatching(service),

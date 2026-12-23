@@ -164,25 +164,31 @@ private struct FlowDiagram: View {
         case .adapter: Deck.Accent.now
         case .battery: Deck.Accent.mac
         case .mac: Deck.secondary
+        case .device: Deck.tertiary
         }
     }
 
-    /// The labels of the nodes at one side, each level with its node.
+    /// The labels of the nodes at one side, each level with its node. With more nodes than the height has room
+    /// for, the labels share it.
     private func side(_ nodes: [PowerFlowLayout.Node], width: CGFloat, x: CGFloat, height: CGFloat) -> some View {
-        let label: CGFloat = compact ? 42 : 62
+        let base: CGFloat = compact ? 42 : 62
+        let label = nodes.isEmpty ? base : min(base, height / CGFloat(nodes.count))
         let centers = PowerFlowLayout.labelCenters(nodes, label: label, height: height)
         return ForEach(Array(zip(nodes, centers)), id: \.0.id) { node, center in
-            figure(node)
+            figure(node, label: label, full: base)
                 .frame(width: width, height: label, alignment: node.isSource ? .trailing : .leading)
                 .offset(x: x, y: center - label / 2)
         }
     }
 
-    private func figure(_ node: PowerFlowLayout.Node) -> some View {
+    /// A node's figure. Where the height leaves less than a full label (`full` points), its details are left out and
+    /// its figures shrink to fit.
+    private func figure(_ node: PowerFlowLayout.Node, label: CGFloat, full: CGFloat) -> some View {
         let name: String
         let value: String
         var detail = ""
         var color = Deck.text
+        var isDevice = false
         switch node.kind {
         case .adapter:
             name = "Adapter"
@@ -199,16 +205,28 @@ private struct FlowDiagram: View {
                     .joined(separator: ", ")
             }
             if flow.fallsShort { color = Deck.signal }
+        case .device(let channel):
+            // One branch per device the Mac powers over USB-C, named as USB reports it; no detail of its own.
+            let device = flow.devices.first { $0.channel == channel }
+            name = device?.name ?? USBOutput.genericName
+            value = MacFormat.tenths(device?.watts ?? 0)
+            isDevice = true
         }
+        let tight = label < full - 0.5
+        let size: CGFloat = isDevice ? (compact ? 16 : 22) : (compact ? 20 : 26)
+        let unit: CGFloat = isDevice ? 12 : 14
+        let showsDetail = !compact && !detail.isEmpty && !tight
+        let needed: CGFloat = compact ? 36 : (showsDetail ? full : 46)
+        let scale = min(1, label / needed)
         return VStack(alignment: node.isSource ? .trailing : .leading, spacing: 0) {
-            Text(name).font(.system(size: 12, weight: .semibold)).foregroundStyle(Deck.secondary)
+            Text(name).font(.system(size: 12 * scale, weight: .semibold)).foregroundStyle(Deck.secondary)
             HStack(alignment: .firstTextBaseline, spacing: 3) {
-                Text(value).font(.system(size: compact ? 20 : 26, weight: .semibold, design: .rounded))
+                Text(value).font(.system(size: size * scale, weight: .semibold, design: .rounded))
                     .foregroundStyle(color)
-                Text("W").font(.system(size: 14, weight: .semibold)).foregroundStyle(Deck.secondary)
+                Text("W").font(.system(size: unit * scale, weight: .semibold)).foregroundStyle(Deck.secondary)
             }
-            if !compact, !detail.isEmpty {
-                Text(detail).font(.system(size: 11.5)).foregroundStyle(Deck.tertiary)
+            if showsDetail {
+                Text(detail).font(.system(size: 11.5 * scale)).foregroundStyle(Deck.tertiary)
             }
         }
         .lineLimit(1)

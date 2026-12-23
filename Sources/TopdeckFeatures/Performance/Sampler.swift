@@ -88,10 +88,11 @@ final class Sampler: SnapshotSource, @unchecked Sendable {
         next.battery = Probes.battery()
         next.pack = next.battery == nil ? nil : smc?.batteryPack()
         next.power = next.battery.flatMap { battery in
-            power.update(
+            let devices = Self.poweredDevices(rails: smc?.portOutputs(), registry: battery.portOutputs)
+            return power.update(
                 PowerReading(
                     isPluggedIn: battery.isPluggedIn, adapter: smc?.adapterPower(), battery: next.pack?.watts,
-                    gauge: battery.gaugeWatts), at: now)
+                    gauge: battery.gaugeWatts, devices: devices), at: now)
         }
         if showsBreakdown, next.battery != nil {
             next.breakdown = parts.update(mac: next.power?.mac, chip: smc?.chipPower(), display: smc?.displayPower())
@@ -99,6 +100,14 @@ final class Sampler: SnapshotSource, @unchecked Sendable {
         last = current
         snapshot = next
         return next
+    }
+
+    /// The devices the Mac powers over USB-C: the SMC's live rails where they answer, else the battery's registry
+    /// entry, each named from the registry and with the port the Mac charges from left out.
+    private static func poweredDevices(rails: [PortOutput]?, registry: [PortOutput]) -> [PoweredDevice] {
+        let outputs = rails ?? registry
+        guard !outputs.isEmpty else { return [] }
+        return USBOutput.devices(outputs, topology: Probes.usbPortTopology())
     }
 
     private static func named(_ usage: [ProcessUsage]) -> [ProcessUsage] {

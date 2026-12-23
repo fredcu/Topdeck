@@ -257,12 +257,18 @@ a ring buffer of a minute kept in memory while the page is on screen.
 Over the page like the others, as "‹ Power", but opened by the Battery card and not by a row. Two cards (radius 14), the
 diagram taking 58% of the height. The diagram has its sources at the left and its sinks at the right, each a 5 point bar
 as tall as its watts, with a ribbon between them as thick as what it carries, at 42% from the source's colour to the
-sink's: Adapter in the Now accent, Battery in the Mac accent, Mac in secondary. Charging, the adapter splits into Mac
-and Battery; at rest there is only Adapter to Mac; with an adapter that is too small Adapter and Battery join into Mac;
-on battery there is only Battery to Mac. A ribbon is never thinner than 3 points. Beside each bar its name (Semibold 12
+sink's: Adapter in the Now accent, Battery in the Mac accent, Mac in secondary, a powered USB-C device in tertiary.
+Charging, the adapter splits into Mac and Battery; at rest there is only Adapter to Mac; with an adapter that is too
+small Adapter and Battery join into Mac; on battery there is only Battery to Mac. A device the Mac is powering over
+USB-C is a branch of its own, one per port that gives more than an idle trickle: from the adapter when it is plugged in,
+from the battery when it is not; in assisting the devices sit above the Mac so that no ribbons cross. A ribbon is never
+thinner than 3 points. Beside each bar its name (Semibold 12
 secondary), its watts with one decimal (Rounded 26 semibold, "W" 14) and a detail (11.5 tertiary): "of 96 W" for the
 adapter's rating, "42%, 1:10 to full" for the battery, whose figure has its sign and turns signal when the adapter falls
-short. The three figures always add up. Under it the battery's watts over the last minute (12.9 V, 2.03 A at the right),
+short. A device's name is its USB product name ("iPhone"), or "USB-C" when its port can't be matched to one; its watts
+are Rounded 22 (16 at 620×340) and it has no detail line. Nothing is shown when nothing is being powered. The figures
+always add up: the Mac's own use is what comes in, less the battery and the devices. With more nodes than the height
+holds, the labels share it, their figures shrink to fit and the details are left out. Under it the battery's watts over the last minute (12.9 V, 2.03 A at the right),
 over a dashed zero: above it charges, below it drains. At 620×340 the figures are 20 and the details are left out.
 Left of the curve, sharing its row, what the Mac's share goes to, once the readings are confirmed on a real Mac (off
 until then, see the plan): "Mac" with its watts, an 8 point bar in yellow at 100, 55 and 30%, and under it Chip, Display

@@ -13,6 +13,9 @@ struct PowerReading: Equatable, Sendable {
     var battery: Double?
     /// The same from the battery's registry entry, up to a minute old: it only stands in for `battery`.
     var gauge: Double?
+    /// The devices the Mac powers over USB-C, named and with the port it charges from left out; empty when
+    /// nothing is being powered or the Mac doesn't say.
+    var devices: [PoweredDevice] = []
 }
 
 /// The battery pack's voltage and its current, which is positive while it charges.
@@ -31,8 +34,8 @@ struct BatteryPack: Equatable, Sendable {
     }
 }
 
-/// How the power splits: the adapter's between the Mac and the battery, or the battery's own. In tenths of a
-/// watt, so the figures shown always add up.
+/// How the power splits: the adapter's between the Mac, the battery and the devices on the ports, or the battery's
+/// own. In tenths of a watt, so the figures shown always add up.
 struct PowerFlow: Equatable, Sendable {
     enum State: Equatable, Sendable {
         case charging
@@ -48,12 +51,19 @@ struct PowerFlow: Equatable, Sendable {
     let adapter: Double?
     /// Positive into the battery, negative out of it.
     let battery: Double
+    /// The devices the Mac powers over USB-C, in tenths of a watt: what the adapter gives them, or the battery's
+    /// own when it is the only source. Empty when nothing is being powered.
+    let devices: [PoweredDevice]
     /// Whether the battery has been assisting long enough to be worth a warning.
     var fallsShort = false
 
-    /// What the Mac itself uses. Worked out rather than read: the SMC's own total runs a second behind the
-    /// adapter's, so the three would not add up.
-    var mac: Double? { adapter.map { Self.tenths($0 - battery) } }
+    /// What the Mac gives the devices over USB-C.
+    var portOutput: Double { devices.reduce(0) { $0 + $1.watts } }
+
+    /// What the Mac itself uses: the adapter's total in, less what goes into the battery and to the devices. Worked
+    /// out rather than read: the SMC's own total runs a second behind the adapter's, so the figures would not add
+    /// up.
+    var mac: Double? { adapter.map { Self.tenths($0 - battery - portOutput) } }
 
     var isPluggedIn: Bool { state != .onBattery }
 
@@ -62,24 +72,36 @@ struct PowerFlow: Equatable, Sendable {
     private static let plausibleAdapter = 0.0...500
 
     /// Nil when the battery's power isn't known, or when the figures can't belong to one moment, as in the
-    /// second after the cable or the load changes.
-    init?(isPluggedIn: Bool, adapter: Double?, battery: Double?) {
+    /// second after the cable, the load or an accessory changes. `devices` under the idle floor or that cannot be
+    /// a port's output are left out, and the rest rounded to tenths, so that the figures add up.
+    init?(isPluggedIn: Bool, adapter: Double?, battery: Double?, devices: [PoweredDevice] = []) {
         guard let battery, battery.isFinite else { return nil }
+        let powered = devices.compactMap { device -> PoweredDevice? in
+            guard device.watts.isFinite, device.watts >= PortOutput.floor, device.watts <= PortOutput.ceiling
+            else { return nil }
+            return PoweredDevice(channel: device.channel, name: device.name, watts: Self.tenths(device.watts))
+        }
+        let output = powered.reduce(0) { $0 + $1.watts }
         guard isPluggedIn else {
-            // The SMC can hold the adapter's last figure for a moment after the cable goes.
+            // The SMC can hold the adapter's last figure for a moment after the cable goes. The battery gives the
+            // Mac its own use and the devices theirs, so it has to give at least what they take.
             let drain = Self.tenths(battery)
-            guard drain < 0 else { return nil }
+            guard drain < 0, -drain >= output else { return nil }
             state = .onBattery
             self.adapter = 0
             self.battery = drain
+            self.devices = powered
             return
         }
         let flow = abs(battery) < Self.atRest ? 0 : Self.tenths(battery)
         let input = adapter.flatMap { Self.plausibleAdapter.contains($0) ? Self.tenths($0) : nil }
-        if let input, input < flow { return nil }
+        // What comes in covers the devices and, while charging, the battery too; what is left is the Mac's own.
+        // More going out than comes in cannot be of one moment.
+        if let input, input < max(flow, 0) + output { return nil }
         state = flow > 0 ? .charging : flow < 0 ? .assisting : .idle
         self.adapter = input
         self.battery = flow
+        self.devices = powered
     }
 
     private static func tenths(_ watts: Double) -> Double { (watts * 10).rounded() / 10 }
@@ -98,13 +120,16 @@ struct PowerTracker {
     private var assistingSince: Date?
 
     mutating func update(_ reading: PowerReading, at now: Date) -> PowerFlow? {
-        var next = PowerFlow(isPluggedIn: reading.isPluggedIn, adapter: reading.adapter, battery: reading.battery)
+        var next = PowerFlow(
+            isPluggedIn: reading.isPluggedIn, adapter: reading.adapter, battery: reading.battery,
+            devices: reading.devices)
         if next == nil {
             misses += 1
             if misses < Self.patience, let flow, flow.isPluggedIn == reading.isPluggedIn {
                 next = flow
             } else {
-                // The battery alone: next to a figure that may be a minute old the adapter's would mislead.
+                // The battery alone: next to a figure that may be a minute old the adapter's would mislead, and
+                // the devices' stay where they were, inside the Mac's own use.
                 next = PowerFlow(
                     isPluggedIn: reading.isPluggedIn, adapter: nil, battery: reading.battery ?? reading.gauge)
             }

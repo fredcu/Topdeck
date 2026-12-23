@@ -77,6 +77,30 @@ struct SMCTests {
         #expect(try #require(SMCReader(open: { smc })).batteryPack() == nil, "no current, no power")
     }
 
+    /// The USB-C rails, `DnJV` in volts and `DnJI` in amps, `flt ` each as the SMC answers them. No rail key answering
+    /// is what lets the battery's own `PowerOutDetails` stand in; answering and idling is not.
+    @Test func thePortRailsAreVoltsTimesAmpsPerChannel() throws {
+        let smc = FakeSMC()
+        func rails() throws -> [PortOutput]? { try #require(SMCReader(open: { smc })).portOutputs() }
+        #expect(try rails() == nil, "no Dn keys: no rails")
+
+        smc.values["D1JV"] = ("flt ", [0x00, 0x00, 0xA0, 0x40])
+        smc.values["D1JI"] = ("flt ", [0x66, 0x66, 0xE6, 0x3F])
+        let one = try #require(try rails())
+        #expect(one.map(\.channel) == [1] && abs(one[0].watts - 9) < 0.001, "5.0 V × 1.8 A")
+
+        smc.values["D2JV"] = ("flt ", [0x00, 0x00, 0xA0, 0x40])
+        smc.values["D2JI"] = ("flt ", [0, 0, 0, 0])
+        smc.values["D3JV"] = ("flt ", [0xA0, 0x1A, 0xA7, 0x40])
+        smc.values["D3JI"] = ("flt ", [0x04, 0x56, 0x4E, 0x3F])
+        let three = try #require(try rails())
+        #expect(three.map(\.channel) == [1, 3], "D2 idles and D4 is absent")
+        #expect(abs(three[1].watts - 4.21) < 0.01, "5.222 V × 0.806 A")
+
+        smc.values = ["D1JV": ("flt ", [0, 0, 0, 0]), "D1JI": ("flt ", [0, 0, 0, 0])]
+        #expect(try #require(try rails()).isEmpty, "answered and idle: no fallback")
+    }
+
     @Test func theBacklightIsTheFirstKeyThatSaysMoreThanNothing() throws {
         let smc = FakeSMC()
         let reader = try #require(SMCReader(open: { smc }))
