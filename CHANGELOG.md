@@ -2,6 +2,7 @@
 
 ## [0.1.0]
 
+- Antigravity's usage scan no longer loses conversation databases to leaked process pipes: every `sqlite3` pipe is closed before its run returns (timeouts and child lookups included), a pipe that cannot be created or read is an error instead of empty output, a database that fails or answers nothing is not cached as complete and is retried on the next refresh, the scan cache version is bumped so the wrong cached entries are read again, and a cold scan stops at its time budget to resume on a later refresh without losing or repeating rows.
 - Agents shows how many valid rate-limit resets a tool has under its quota rows: Claude and Codex from what they already report, Grok by asking grok.com while it is turned on; a count of zero shows nothing, and the known expiries are in its tooltip.
 - Agents keeps counting a tool's finished days after the tool deletes its logs: each finished day's tokens and cost are saved in `~/Library/Application Support/Topdeck/usage-history.json`, merged with the fresh scan so a day counts once, and turning a provider off deletes its saved days.
 - A click on Mac's Battery card opens a Power screen: a diagram of how the adapter's power is split between the Mac and the battery, or what the battery gives on its own, and the battery's power over the last minute.

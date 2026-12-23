@@ -15,6 +15,11 @@ actor AntigravityDbUsageScanner {
     static let maximumBlobBytes = 1_048_576
     static let maximumRetriedBlobBytes = 16_777_216
     static let batchSize = 8
+    /// How long one refresh may spend reading databases. The refresh itself has a 120 s deadline
+    /// (`UsageFeature.deadline`) that the quota probe also shares, so a cold scan of thousands of
+    /// databases stops here and the next refresh resumes from the saved progress instead of holding
+    /// the provider until it is cancelled.
+    static let defaultScanBudget: TimeInterval = 60
 
     /// Versioned scan cache under Topdeck's Application Support. It stores model names, token counts
     /// and timestamps, never conversation text.
@@ -31,6 +36,8 @@ actor AntigravityDbUsageScanner {
     private var scanCache: [String: CachedDatabase] = [:]
     private var didLoadCache = false
     private var cacheNeedsPersistence = false
+    private let scanBudget: TimeInterval
+    private let uptime: @Sendable () -> TimeInterval
     /// Set false by `forgetCache`. An in-flight scan must not write the file back after the provider is off.
     private var cacheWritesAllowed = true
 
@@ -39,11 +46,15 @@ actor AntigravityDbUsageScanner {
         conversationsDirectories: @escaping @Sendable () throws -> [String] = AntigravityDbUsageScanner.defaultConversationsDirectories,
         cacheURL: URL? = nil,
         readFailureWarning: UsageLogReadFailureReporter.Warning? = nil,
-        oversizedBlobWarning: UsageLogReadFailureReporter.Warning? = nil
+        oversizedBlobWarning: UsageLogReadFailureReporter.Warning? = nil,
+        scanBudget: TimeInterval = AntigravityDbUsageScanner.defaultScanBudget,
+        uptime: @escaping @Sendable () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
     ) {
         self.sqlite = sqlite
         self.conversationsDirectories = conversationsDirectories
         self.cacheURL = cacheURL
+        self.scanBudget = scanBudget
+        self.uptime = uptime
         self.readFailureReporter = UsageLogReadFailureReporter(
             logTag: LogTag.plugin("antigravity"),
             warning: readFailureWarning
@@ -107,6 +118,7 @@ actor AntigravityDbUsageScanner {
 
     func scan(daysBack: Int = 30, now: Date = Date(), pricing: ModelPricing) async -> LogUsageScan? {
         loadCacheIfNeeded()
+        let deadline = uptime() + scanBudget
         var failingPaths: [String: String] = [:]
         var directories: [String] = []
         do {
@@ -146,6 +158,12 @@ actor AntigravityDbUsageScanner {
 
         for path in paths {
             guard !Task.isCancelled else {
+                persistCacheIfNeeded()
+                return nil
+            }
+            // Out of time for this refresh: stop between databases with the completed ones and resumed
+            // cursors saved, so the next refresh carries on without losing or reading a row twice.
+            if uptime() >= deadline {
                 persistCacheIfNeeded()
                 return nil
             }
@@ -272,12 +290,27 @@ actor AntigravityDbUsageScanner {
     }
 
     /// Probes the column, not just the table: a `steps` table without `metadata` would make every
-    /// data query fail with "no such column" and strand the whole database as unreadable.
-    static let stepMetadataProbeSQL = "SELECT 1 FROM pragma_table_info('steps') WHERE name = 'metadata'"
+    /// data query fail with "no such column" and strand the whole database as unreadable. Each probe
+    /// answers an explicit `yes` or `no`, because a query with no output is a failed read and must not
+    /// be taken for a missing column.
+    static let stepMetadataProbeSQL =
+        "SELECT CASE WHEN EXISTS (SELECT 1 FROM pragma_table_info('steps') WHERE name = 'metadata') THEN 'yes' ELSE 'no' END"
 
     /// Type-15 steps are the only ones that date a generation. A `steps` table without `step_type`
     /// is the older shape and is read as having no step timestamps.
-    static let stepTypeProbeSQL = "SELECT 1 FROM pragma_table_info('steps') WHERE name = 'step_type'"
+    static let stepTypeProbeSQL =
+        "SELECT CASE WHEN EXISTS (SELECT 1 FROM pragma_table_info('steps') WHERE name = 'step_type') THEN 'yes' ELSE 'no' END"
+
+    /// Reads one schema probe's explicit answer. Anything else — no output, a message, a partial
+    /// line — is a failed read of that database, never a `no`.
+    private static func probeAnswer(_ answer: String?, column: String) throws -> Bool {
+        switch answer {
+        case "yes": return true
+        case "no": return false
+        default:
+            throw SQLiteError.queryFailed("Antigravity schema probe for \(column) returned no answer.")
+        }
+    }
 
     private func cachedDatabase(path: String, since: Date) throws -> CachedDatabase? {
         let fingerprint = try DatabaseFingerprint(path: path)
@@ -320,8 +353,10 @@ actor AntigravityDbUsageScanner {
         // them later is not read with the legacy query until the app restarts. Rows already dropped for
         // having no timestamp are re-read, since they can now be dated.
         if cached.hasStepMetadata != true {
-            let hasMetadata = try sqlite.queryValue(path: path, sql: Self.stepMetadataProbeSQL) != nil
-            let hasStepType = try sqlite.queryValue(path: path, sql: Self.stepTypeProbeSQL) != nil
+            let hasMetadata = try Self.probeAnswer(
+                try sqlite.queryValue(path: path, sql: Self.stepMetadataProbeSQL), column: "metadata")
+            let hasStepType = try Self.probeAnswer(
+                try sqlite.queryValue(path: path, sql: Self.stepTypeProbeSQL), column: "step_type")
             let hasStepMetadata = hasMetadata && hasStepType
             if hasStepMetadata, cached.hasStepMetadata == false {
                 cached.lastIndex = -1
@@ -340,7 +375,11 @@ actor AntigravityDbUsageScanner {
 
         while !Task.isCancelled {
             let sql = Self.dataSQL(after: cached.lastIndex)
-            guard let payload = try sqlite.queryValue(path: path, sql: sql) else { break }
+            // `json_group_array` always answers with an array, even when it holds no rows, so no
+            // answer is a failed read — never an empty database to store as complete.
+            guard let payload = try sqlite.queryValue(path: path, sql: sql) else {
+                throw SQLiteError.queryFailed("Antigravity generation query returned no answer.")
+            }
             let rows = try JSONDecoder().decode([Row].self, from: Data(payload.utf8))
             guard !rows.isEmpty else { break }
 
@@ -351,14 +390,15 @@ actor AntigravityDbUsageScanner {
                 var hex = row.hex
                 if hex == nil {
                     guard !Task.isCancelled else { break }
-                    if let oversizedPayload = try sqlite.queryValue(
-                        path: path,
-                        sql: Self.dataSQL(
-                            after: cached.lastIndex,
-                            generationBlobLimit: Self.maximumRetriedBlobBytes,
-                            batchLimit: 1
-                        )),
-                       let oversizedRow = try JSONDecoder().decode([Row].self, from: Data(oversizedPayload.utf8))
+                    let retrySQL = Self.dataSQL(
+                        after: cached.lastIndex,
+                        generationBlobLimit: Self.maximumRetriedBlobBytes,
+                        batchLimit: 1
+                    )
+                    guard let oversizedPayload = try sqlite.queryValue(path: path, sql: retrySQL) else {
+                        throw SQLiteError.queryFailed("Antigravity generation retry query returned no answer.")
+                    }
+                    if let oversizedRow = try JSONDecoder().decode([Row].self, from: Data(oversizedPayload.utf8))
                         .first(where: { $0.index == row.index }) {
                         hex = oversizedRow.hex
                     }
@@ -387,8 +427,11 @@ actor AntigravityDbUsageScanner {
 
     private func readStepMetadata(path: String, into cached: inout CachedDatabase) throws {
         while !Task.isCancelled {
+            // `json_group_array` always answers with an array, so no answer is a failed read.
             guard let payload = try sqlite.queryValue(path: path, sql: Self.stepMetadataSQL(after: cached.lastStepIndex))
-            else { break }
+            else {
+                throw SQLiteError.queryFailed("Antigravity step metadata query returned no answer.")
+            }
             let rows = try JSONDecoder().decode([Row].self, from: Data(payload.utf8))
             guard !rows.isEmpty else { break }
 
@@ -399,11 +442,13 @@ actor AntigravityDbUsageScanner {
                 var hex = row.hex
                 if hex == nil {
                     guard !Task.isCancelled else { break }
-                    if let oversizedPayload = try sqlite.queryValue(
+                    guard let oversizedPayload = try sqlite.queryValue(
                         path: path,
                         sql: Self.stepMetadataSQL(at: row.index, metadataBlobLimit: Self.maximumRetriedBlobBytes)
-                    ),
-                       let oversizedRow = try JSONDecoder().decode([Row].self, from: Data(oversizedPayload.utf8))
+                    ) else {
+                        throw SQLiteError.queryFailed("Antigravity step metadata retry query returned no answer.")
+                    }
+                    if let oversizedRow = try JSONDecoder().decode([Row].self, from: Data(oversizedPayload.utf8))
                         .first(where: { $0.index == row.index }) {
                         hex = oversizedRow.hex
                     }
@@ -571,7 +616,9 @@ actor AntigravityDbUsageScanner {
     }
 
     private struct PersistedScanCache: Codable {
-        static let currentVersion = 1
+        /// 2: scans that met a missing or failed answer stored the database as complete and empty.
+        /// Bumping drops those entries so the affected databases are read again.
+        static let currentVersion = 2
         let version: Int
         let databases: [String: CachedDatabase]
 

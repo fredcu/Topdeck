@@ -118,21 +118,34 @@ final class AntigravityFakeSQLite: SQLiteAccessing, @unchecked Sendable {
     private let lock = NSLock()
     private var rowsByPath: [String: [AntigravityFixtureRow]]
     private var cursors: [Int] = []
+    private var queries = 0
+    private var silentPaths: Set<String>
     let failingPaths: Set<String>
     let cancellingPath: String?
     /// Cancels the current task once this many generation batches have been returned.
     var cancelAfterBatches: Int?
+    /// The answer to both schema probes. `nil` simulates a query that produced no output.
+    var probeAnswer: String? = "no"
+    /// Called after every query, so a test can let its clock advance as work happens.
+    var onQuery: (@Sendable () -> Void)?
 
     init(
         rowsByPath: [String: [AntigravityFixtureRow]] = [:],
         failingPaths: Set<String> = [],
         cancellingPath: String? = nil,
-        cancelAfterBatches: Int? = nil
+        cancelAfterBatches: Int? = nil,
+        silentPaths: Set<String> = []
     ) {
         self.rowsByPath = rowsByPath
         self.failingPaths = failingPaths
         self.cancellingPath = cancellingPath
         self.cancelAfterBatches = cancelAfterBatches
+        self.silentPaths = silentPaths
+    }
+
+    /// Paths whose every query produces no output, as an exhausted pipe used to.
+    func setSilent(_ paths: Set<String>) {
+        lock.withLock { silentPaths = paths }
     }
 
     func queryValue(path: String, sql: String) throws -> String? {
@@ -142,10 +155,23 @@ final class AntigravityFakeSQLite: SQLiteAccessing, @unchecked Sendable {
         if failingPaths.contains(path) {
             throw SQLiteError.queryFailed("database locked")
         }
+        if silentPaths.contains(path) {
+            queries += 1
+            onQuery?()
+            return nil
+        }
         if path == cancellingPath { withUnsafeCurrentTask { $0?.cancel() } }
         if sql == AntigravityDbUsageScanner.stepMetadataProbeSQL
-            || sql == AntigravityDbUsageScanner.stepTypeProbeSQL { return nil }
-        if sql.contains("FROM steps") { return "[]" }
+            || sql == AntigravityDbUsageScanner.stepTypeProbeSQL {
+            queries += 1
+            onQuery?()
+            return probeAnswer
+        }
+        if sql.contains("FROM steps") {
+            queries += 1
+            onQuery?()
+            return "[]"
+        }
         let marker = "WHERE idx > "
         guard let markerRange = sql.range(of: marker),
               let cursor = Int(sql[markerRange.upperBound...].split(whereSeparator: \.isWhitespace).first ?? "")
@@ -153,6 +179,7 @@ final class AntigravityFakeSQLite: SQLiteAccessing, @unchecked Sendable {
             throw SQLiteError.queryFailed("missing batch cursor")
         }
         cursors.append(cursor)
+        queries += 1
         if cancelAfterBatches == cursors.count { withUnsafeCurrentTask { $0?.cancel() } }
 
         let retrying = sql.contains("\(AntigravityDbUsageScanner.maximumRetriedBlobBytes)")
@@ -167,6 +194,7 @@ final class AntigravityFakeSQLite: SQLiteAccessing, @unchecked Sendable {
             }
 
         let json = try JSONSerialization.data(withJSONObject: rows)
+        onQuery?()
         return String(decoding: json, as: UTF8.self)
     }
 
@@ -176,6 +204,11 @@ final class AntigravityFakeSQLite: SQLiteAccessing, @unchecked Sendable {
 
     var queriedCursors: [Int] {
         lock.withLock { cursors }
+    }
+
+    /// Every query asked of this store, including the schema probes and step metadata reads.
+    var queryCount: Int {
+        lock.withLock { queries }
     }
 
     func execute(path: String, sql: String) throws {}

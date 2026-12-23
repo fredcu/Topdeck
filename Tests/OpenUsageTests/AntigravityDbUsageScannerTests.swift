@@ -392,6 +392,122 @@ final class AntigravityDbUsageScannerTests: XCTestCase {
             ).contains("LIMIT 1"))
     }
 
+    /// An exhausted pipe used to return no output, which the scanner read as "no rows, complete" and
+    /// cached for good. No answer is now a failed read: the database is not stored as complete and the
+    /// next refresh reads it again.
+    func testDatabaseWithNoQueryOutputIsAFailureAndIsRetried() async throws {
+        let fixture = try makeDatabaseDirectory()
+        let cache = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).json")
+        addTeardownBlock { try? FileManager.default.removeItem(at: cache) }
+        let timestamp = UInt64(now.timeIntervalSince1970) - 3_600
+        let path = fixture.paths[0]
+        let blob = antigravityGenerationBlob(model: "gemini-3.6-flash", input: 10, output: 5, timestamp: timestamp)
+        let sqlite = AntigravityFakeSQLite(rowsByPath: [path: [.init(index: 0, blob: blob)]], silentPaths: [path])
+        let scanner = AntigravityDbUsageScanner(
+            sqlite: sqlite, conversationsDirectories: { [fixture.url.path] }, cacheURL: cache
+        )
+
+        let failed = await scanner.scan(now: now, pricing: pricing)
+        XCTAssertNil(failed)
+        XCTAssertEqual(
+            try cachedEntryIsComplete(at: cache, path: path), false,
+            "a database that answered nothing must not be cached as complete")
+
+        sqlite.setSilent([])
+        let retried = await scanner.scan(now: now, pricing: pricing)
+        XCTAssertEqual(try XCTUnwrap(retried).series.daily.first?.totalTokens, 15)
+        XCTAssertEqual(try cachedEntryIsComplete(at: cache, path: path), true)
+    }
+
+    /// The schema probes must answer an explicit yes or no: no output is a failed read, not "no
+    /// steps metadata" that would let the database be stored as complete.
+    func testSchemaProbeWithoutAnAnswerIsAFailureNotAMetadataNo() async throws {
+        let fixture = try makeDatabaseDirectory()
+        let cache = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).json")
+        addTeardownBlock { try? FileManager.default.removeItem(at: cache) }
+        let timestamp = UInt64(now.timeIntervalSince1970) - 3_600
+        let path = fixture.paths[0]
+        let blob = antigravityGenerationBlob(model: "gemini-3.6-flash", input: 10, output: 5, timestamp: timestamp)
+        let sqlite = AntigravityFakeSQLite(rowsByPath: [path: [.init(index: 0, blob: blob)]])
+        sqlite.probeAnswer = nil
+        let scanner = AntigravityDbUsageScanner(
+            sqlite: sqlite, conversationsDirectories: { [fixture.url.path] }, cacheURL: cache
+        )
+
+        let failed = await scanner.scan(now: now, pricing: pricing)
+        XCTAssertNil(failed)
+        XCTAssertEqual(try cachedEntryIsComplete(at: cache, path: path), false)
+
+        sqlite.probeAnswer = "no"
+        let retried = await scanner.scan(now: now, pricing: pricing)
+        XCTAssertEqual(try XCTUnwrap(retried).series.daily.first?.totalTokens, 15)
+    }
+
+    /// An older build cached databases it had read as empty and marked them complete, so serving that
+    /// cache would keep them empty forever. Bumping the version drops those entries and reads again.
+    func testOldScanCacheVersionIsIgnoredAndDatabasesAreReadAgain() async throws {
+        let fixture = try makeDatabaseDirectory()
+        let cache = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).json")
+        addTeardownBlock { try? FileManager.default.removeItem(at: cache) }
+        let timestamp = UInt64(now.timeIntervalSince1970) - 3_600
+        let path = fixture.paths[0]
+        let blob = antigravityGenerationBlob(model: "gemini-3.6-flash", input: 10, output: 5, timestamp: timestamp)
+        let sqlite = AntigravityFakeSQLite(rowsByPath: [path: [.init(index: 0, blob: blob)]])
+        let directory = fixture.url.path
+        let directories: @Sendable () throws -> [String] = { [directory] in [directory] }
+        let first = AntigravityDbUsageScanner(sqlite: sqlite, conversationsDirectories: directories, cacheURL: cache)
+        let firstScan = await first.scan(now: now, pricing: pricing)
+        _ = try XCTUnwrap(firstScan)
+        let queries = sqlite.queryCount
+
+        var stored = try XCTUnwrap(
+            try JSONSerialization.jsonObject(with: Data(contentsOf: cache)) as? [String: Any])
+        XCTAssertEqual(stored["version"] as? Int, 2)
+        stored["version"] = 1
+        try JSONSerialization.data(withJSONObject: stored).write(to: cache)
+
+        let second = AntigravityDbUsageScanner(sqlite: sqlite, conversationsDirectories: directories, cacheURL: cache)
+        let secondScan = await second.scan(now: now, pricing: pricing)
+        let again = try XCTUnwrap(secondScan)
+        XCTAssertEqual(again.series.daily.first?.totalTokens, 15)
+        XCTAssertGreaterThan(sqlite.queryCount, queries, "an old-version cache is ignored")
+    }
+
+    /// A cold scan of thousands of databases cannot outlast the refresh deadline. It stops between
+    /// databases when its budget is spent, and later refreshes carry on, reading every row once.
+    func testColdScanStopsAtItsBudgetAndResumesWithoutLosingOrRepeatingRows() async throws {
+        let fixture = try makeDatabaseDirectory(fileNames: ["a.db", "b.db", "c.db"])
+        let cache = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).json")
+        addTeardownBlock { try? FileManager.default.removeItem(at: cache) }
+        let timestamp = UInt64(now.timeIntervalSince1970) - 3_600
+        let blob = antigravityGenerationBlob(model: "gemini-3.6-flash", input: 10, output: 5, timestamp: timestamp)
+        let sqlite = AntigravityFakeSQLite(rowsByPath: fixture.paths.reduce(into: [String: [AntigravityFixtureRow]]()) {
+            rows, path in
+            rows[path] = [.init(index: 0, blob: blob)]
+        })
+        let clock = ScanTestClock()
+        sqlite.onQuery = { clock.advance(1) }
+        let directory = fixture.url.path
+        let directories: @Sendable () throws -> [String] = { [directory] in [directory] }
+        // Two schema probes and one row batch cost three seconds, so a four second budget lets two
+        // databases through and stops before the third.
+        let scanner = AntigravityDbUsageScanner(
+            sqlite: sqlite, conversationsDirectories: directories, cacheURL: cache,
+            scanBudget: 4, uptime: { clock.now }
+        )
+
+        let stopped = await scanner.scan(now: now, pricing: pricing)
+        XCTAssertNil(stopped)
+        XCTAssertLessThan(sqlite.queriedCursors.count, 3, "the cold scan stops before reading every database")
+
+        var resumed: LogUsageScan?
+        for _ in 0..<3 where resumed == nil {
+            resumed = await scanner.scan(now: now, pricing: pricing)
+        }
+        XCTAssertEqual(try XCTUnwrap(resumed).series.daily.first?.totalTokens, 45)
+        XCTAssertEqual(sqlite.queriedCursors, [-1, -1, -1], "each database's rows are read once")
+    }
+
     @MainActor
     func testProviderAddsConversationSpendToHistoryAndTotalSpend() async throws {
         let fixture = try makeDatabaseDirectory()
@@ -441,4 +557,22 @@ final class AntigravityDbUsageScannerTests: XCTestCase {
         XCTAssertEqual(total.totalTokens, 1_500_000)
         XCTAssertTrue(total.isEstimated)
     }
+
+    /// Whether the scan cache on disk holds this database as complete, or nil when it holds no entry.
+    private func cachedEntryIsComplete(at cacheURL: URL, path: String) throws -> Bool? {
+        let object = try JSONSerialization.jsonObject(with: Data(contentsOf: cacheURL)) as? [String: Any]
+        let databases = object?["databases"] as? [String: Any]
+        let entry = databases?[path] as? [String: Any]
+        return entry?["isComplete"] as? Bool
+    }
+}
+
+/// A monotonic clock the fake store advances as it answers, so a scan budget is spent
+/// deterministically.
+private final class ScanTestClock: @unchecked Sendable {
+    private let lock = NSLock()
+    private var seconds: TimeInterval = 0
+
+    var now: TimeInterval { lock.withLock { seconds } }
+    func advance(_ interval: TimeInterval) { lock.withLock { seconds += interval } }
 }
