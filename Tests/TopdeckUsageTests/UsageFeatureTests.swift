@@ -150,9 +150,6 @@ struct UsageFeatureTests {
             Array(try JSONDecoder().decode([String: ProviderSnapshot].self, from: Data(contentsOf: cache)).keys)
                 .sorted()
                 == ["claude", "cline"])
-        usage.setEnabled("cline", true)
-        #expect(!usage.isEnabled("cline"))
-
         await usage.refresh("claude", force: true)
         #expect(
             Array(try JSONDecoder().decode([String: ProviderSnapshot].self, from: Data(contentsOf: cache)).keys)

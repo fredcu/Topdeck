@@ -248,7 +248,6 @@ public final class UsageFeature: NotchFeature {
 
     /// Turning a provider on fetches it right away; turning it off forgets its results.
     public func setEnabled(_ providerID: String, _ on: Bool) {
-        guard allRuntimes().contains(where: { $0.provider.id == providerID }) else { return }
         if on {
             enabled.insert(providerID)
             Task {
