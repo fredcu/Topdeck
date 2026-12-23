@@ -305,8 +305,10 @@ table alone and has no segmented control; without Performance it is Services and
 
 ### Agents
 
-The page has the period at a glance at left and one usage table at right. Below 660 wide the left column is
-150 and the table is 192; otherwise the left is 176 and the table 214. The second row has Today, 7 Days,
+The page has the period at a glance at left and one usage table at right, with 18-point side padding and a 14-point gap,
+no cards and hairlines between the columns. Below 660 wide the left column is 150 and the table's tool, cost and
+tokens column is 192; otherwise the left is 176 and that column is 214. The quota column takes the rest. The spend
+and quota rows line up across the table's two columns and are split by hairlines. The second row has Today, 7 Days,
 30 Days and All at the right (the choice is kept), then Refresh, an add-a-provider menu, pin and Settings.
 The left column shows the total in whole dollars with its tokens (the tokens alone when nothing is priced),
 a bar of each tool's share, the last 30 days' cost as bars with today in the accent (whatever the period), and
