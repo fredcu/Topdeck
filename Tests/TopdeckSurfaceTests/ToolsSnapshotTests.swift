@@ -90,7 +90,7 @@ struct ToolsSnapshotTests {
         actions: @escaping (SpaceID, FeatureID?) -> AnyView
     ) -> NotchContent {
         NotchContent(
-            feature: { _ in AnyView(EmptyView()) }, now: { AnyView(EmptyView()) }, badge: { $0 == .agents ? 2 : 0 },
+            feature: { _ in AnyView(EmptyView()) }, now: { AnyView(EmptyView()) },
             actions: actions, dropFiles: { _ in false }, openSettings: {}, screen: screen, slot: slot,
             hasRow: { $0.hasSecondRow(shelfFilled: false, clipboardHistory: false) })
     }

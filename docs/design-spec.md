@@ -3,9 +3,9 @@
 Approved design: the artboards in `docs/design/`, one `.dc.html` file each, styled by
 `docs/design/deck.css`. They are the source of truth for layout, sizes, colours and copy; open them
 in a browser if it helps. This file states what the boards can't. Round 3 (`NowColor3`, `NowPlay3`,
-`NoteAdd3`) sets the colours and Now; `Shelf3` and `Clipboard3` set those two spaces; `Agents3`, `Tools3` and
-`Mac3` set those three; `Editor3` sets the video editor. Where an older board disagrees with a
-round 3 one, round 3 wins. App icon: `docs/design/icon-paper.svg`.
+`NoteAdd3`) sets the colours and Now; `Shelf3` and `Clipboard3` set those two spaces; `Tools3` and
+`Mac3` set those two; the Agents usage page is described below; `Editor3` sets the video editor. Where an
+older board disagrees with a round 3 one, round 3 wins. App icon: `docs/design/icon-paper.svg`.
 
 ## Tokens
 
@@ -39,7 +39,7 @@ Radii: deck 30, card 16, control 9, pill full. Card padding 14, gap 10, deck sid
 Type: Rounded 44 and 28 for timers and metrics, Rounded 34 for Now's clock, Rounded 32/26/20 for the weather's temperature, Bold 15/13 for the lyric line, Semibold 12 for figures, Bold 20 titles, Semibold 15 items, Regular 13 body,
 Regular 12 detail, Mono 12 commands. Use system fonts and tabular digits.
 
-Signal means "needs you": waiting agents, a meeting about to start, the active warning. Nothing
+Signal means "needs you": a meeting about to start or the active warning. Nothing
 decorative uses it. Go and stop are for state, not decoration.
 
 ## The deck
@@ -57,8 +57,8 @@ decorative uses it. Go and stop are for state, not decoration.
   belongs to the page. A page with nothing for it has no row: the body moves up, to 10 under the navigation,
   and pin and Settings stand at its top right instead, above the page's right-hand column, which leaves
   `deckCornerInset` (30) free at its top. Which pages: Now always has one; the Shelf when it holds files; the
-  Clipboard while it shows its history; Agents while usage is on (its left side is empty until an agent waits,
-  then "N waiting" and the total); Tools and Mac never. A screen that slides over a space's body (Mac's) brings
+  Clipboard while it shows its history; Agents while usage is on, for the period and provider controls; Tools
+  and Mac never. A screen that slides over a space's body (Mac's) brings
   the row back, with a back button before its name. The row appears and goes without animation.
 - Body below. The deck never changes size when switching spaces.
 - On displays without a notch, use the same layout with the same gap between wings.
@@ -67,15 +67,15 @@ decorative uses it. Go and stop are for state, not decoration.
 
 `Now`, `Shelf`, `Clipboard` in the left wing; `Tools`, `Agents`, `Mac` in the right. They replace the
 tab row, the app drawer and the tab editor. Users can reorder and hide spaces in Settings. Labels are
-text, with no icon. Agents shows a signal badge with the waiting count. An older stored order or
+text, with no icon. An older stored order or
 hidden list that names Stash becomes Shelf and Clipboard in its place.
 
 | Space | Page | Features |
 |---|---|---|
-| Now | three columns | Calendar, Notes, Weather, Media, Agents waiting, Timer, Keep Awake |
+| Now | three columns | Calendar, Notes, Weather, Media, Timer, Keep Awake |
 | Shelf | tiles and targets | shelf |
 | Clipboard | list and preview | clipboard |
-| Agents | sessions and usage | agents, usage |
+| Agents | period summary and usage table | usage |
 | Mac | cards; Sound, Displays, Network, Storage and System (processes, services, Homebrew) slide over it | performance, sound, monitors, network, storage, admin |
 | Tools | tiles, recent captures and tools | capture, timer, keep awake, shortcuts |
 
@@ -88,11 +88,11 @@ the screen goes when the space does, or the notch closes.
 ### Now
 
 Boards: `NowColor3`, `NowPlay3`, `NoteAdd3` (colour, player, note add), then `NowToday`, `NowPlaying`,
-`NowAlert`, `NowAdd`, `NowFree`, `NowMin` for the states. Three columns on the black deck,
+`NowAdd`, `NowFree`, `NowMin` for the states. Three columns on the black deck,
 no cards, split by hairlines: left 176, middle 214, right the rest at 700 wide; 150 and 192 at 620. Column gap
 14, side padding 18. The second row is 46 high: the clock (Rounded 34) at the left, the running timer and Keep
-Awake as chips, then add, pin and settings. Between them one slot, in priority order: an agent request
-(same answer rules as Agents), a meeting about to start (30 minutes), the add field. Rows below never move.
+Awake as chips, then add, pin and settings. Between them one slot, in priority order: a meeting about to start
+(30 minutes), then the add field. Rows below never move.
 
 - Left: Today (next event not yet ended, with Join; the rest of today), then Notes, in the order Settings
   sets (most recently edited first to begin with), each with a small square in the note's colour and a pin
@@ -305,23 +305,14 @@ table alone and has no segmented control; without Performance it is Services and
 
 ### Agents
 
-Board `Agents3`, laid out in three columns like Now: side padding 18, a 14 gap, hairlines between, no cards but
-the request's. Below 660 wide the left column is 150 and the middle 192, else 176 and 214; the right takes the
-rest. Second row: the waiting count at the left ("1 waiting"), nothing when none waits, and the period's total
-beside it (`$4,178.24  17.5B`, the tokens dropping out first when the row is short);
-Today, 7 Days, 30 Days and All at the right (the choice is kept), then Refresh, an add-a-provider menu, pin and
-Settings.
+The page has the period at a glance at left and one usage table at right. Below 660 wide the left column is
+150 and the table is 192; otherwise the left is 176 and the table 214. The second row has Today, 7 Days,
+30 Days and All at the right (the choice is kept), then Refresh, an add-a-provider menu, pin and Settings.
+The left column shows the total in whole dollars with its tokens (the tokens alone when nothing is priced),
+a bar of each tool's share, the last 30 days' cost as bars with today in the accent (whatever the period), and
+Today against Per day, the period's total over its days (for All, from the first day with usage).
 
-Left, with a request or a session: the requests waiting for an answer first (same answers, safety and Always Allow
-as before, the command in a dark block), then sessions waiting on their terminal, then sessions at
-work, each under a hairline: the tool's colour, the project, how long since it last moved (`now`, `2m`, `1h`,
-`3d`), and under it what it is doing, or "Waiting for you" in the signal colour; a click goes to its terminal. A
-finished or quiet session is not listed. With none, the left column is the period at a glance: the total in whole
-dollars with its tokens (the tokens alone when nothing is priced), a bar of each tool's share, the last 30 days'
-cost as bars with today in the accent (whatever the period), and Today against Per day, the period's total
-over its days (for All, from the first day with usage).
-
-Middle and right are one table, a row for each tool, level across both and split by hairlines: the tools with
+The table has a row for each tool, split by hairlines: the tools with
 usage by cost, then the ones that have only a quota. A row is as tall as its quota needs (9 + 17 for each line,
 two at least, a named pool's caption counting as one, the resets badge counting as one). Middle: the tool's colour, name and cost (`$241.60`), and under
 them its tokens (`850k`, `18.2M`, `1.2B`, `T`). Right: a row each for 5h, W and M, for each pool the tool has. A pool is
@@ -334,7 +325,7 @@ use would have it by now, the percent left (in the stop colour at 0), and the ti
 rate-limit resets shows them under its rows: a small capsule in the tool's colour with a reset arrow and the count
 (no words, 15 high), when each known reset expires in its tooltip, and nothing when the count is zero. A tool that cannot
 be read shows "Checking…", "Sign in" or "Unavailable" in its place, with the reason in its tooltip, never zeros. More
-rows than fit scroll as one. With usage off the sessions take the full width. Tool colours are tokens: Claude
+rows than fit scroll as one. Tool colours are tokens: Claude
 `#F2A773`, Codex `#8FD6A4`, Antigravity `#8FB8FF`, Cline `#E7A6F0`, Grok `#C9D0DE`, any other neutral.
 
 ## Video editor

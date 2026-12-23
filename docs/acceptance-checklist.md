@@ -108,8 +108,7 @@
 - [ ] Mac：进程表点表头换排序，620×340 下先去掉进程行
 - [ ] Mac：音量滑块和点图标静音可用；接外接显示器时有亮度滑块
 - [ ] Mac：点 Sound、Displays、Network、Storage、System 时对应页面从右滑入盖住整个主体，返回按钮回到卡片；Storage 的清单和确认、每个 App 的音量、Homebrew、启动项都还在
-- [ ] Agents：左栏先是等待批准的请求，再是运行中的会话；点会话回到它的终端；结束或空闲的不列出；都没有时左栏和竖线消失
-- [ ] Agents：标题是 “N waiting”，没有等待时是 “Agents”；Today、7 Days、30 Days、All 切换后重启仍记得
+- [ ] Agents：左栏是当前周期总额、工具占比、最近 30 天和每日平均；Today、7 Days、30 Days、All 切换后重启仍记得
 - [ ] Agents：圆环中间是总费用，每个工具一行（颜色点、名称、tokens、费用）；All 包含日志里还留着的全部历史
 - [ ] Agents：配额块里 5h、W、M 的条、剩余百分比、重置时间和“均匀用量”刻度；读不到的工具显示 Checking…、Sign in 或 Unavailable，不是 0
 - [ ] Agents：Cline 有 tokens 和费用；Cline CLI 已登录时才有配额条

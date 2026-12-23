@@ -146,19 +146,9 @@ struct ClosedContentTests {
         #expect(content(.media, "music.note", "Song", artwork: cover).label == nil, "the cover says what it is")
     }
 
-    @Test func waitingAgentsAreSignalWithACountWhenThereAreSeveral() {
-        let one = content(.agents, "hand.raised.fill", "Topdeck")
-        #expect(one.tone == .signal && one.label == "Topdeck" && one.trailing == nil)
-        let several = content(.agents, "hand.raised.fill", "3 waiting")
-        #expect(several.label == "Agents" && several.trailing == .badge(3) && several.tone == .signal)
-    }
-
-    @Test func aFinishedAgentIsGoWithDoneOnTheRight() {
-        let done = content(.agents, "checkmark.circle.fill", "Build")
-        #expect(done.leading == .icon(.check) && done.tone == .go && done.label == "Build")
-        #expect(done.trailing == .text("Done"))
+    @Test func aCompletedActivityUsesGoTone() {
         let other = content(.network, "checkmark.circle.fill", "Downloaded 1 GB")
-        #expect(other.tone == .go && other.trailing == nil, "only an agent says Done")
+        #expect(other.tone == .go && other.trailing == nil)
     }
 
     @Test func anythingElseIsItsIconAndTitle() {
@@ -211,7 +201,7 @@ struct DeckComponentSnapshotTests {
             HStack {
                 DeckNavItem("Now", accent: SpaceID.now.accent, selected: true) {}
                 DeckNavItem("Shelf", accent: SpaceID.shelf.accent, selected: false) {}
-                DeckNavItem("Agents", accent: SpaceID.agents.accent, selected: false, badge: 2) {}
+                DeckNavItem("Agents", accent: SpaceID.agents.accent, selected: false) {}
             }
             HStack {
                 Button("Allow") {}.buttonStyle(.deck(.primary))
@@ -225,7 +215,6 @@ struct DeckComponentSnapshotTests {
             HStack {
                 DeckKeyCap("⌥")
                 DeckKeyCap("Space")
-                DeckBadge(2)
                 DeckDot(.go)
                 DeckDot(.signal)
                 DeckSegmented(["Notch", "Desktop", "On Top"], selection: "On Top", title: { $0 }, select: { _ in })

@@ -180,21 +180,14 @@ default). Results are cached in `~/Library/Application Support/Topdeck/` so
 the tab paints at once. Turning a provider off deletes its cached results and
 its saved days. The Mac App Store edition doesn't include the AI Usage tab.
 
-## Agent status
+## Removing old agent hooks
 
-Agent status is off until you connect a tool in **Settings › Agents**. Connecting adds hooks to that tool's own
-settings file (`~/.claude/settings.json` for Claude Code, `~/.codex/hooks.json`
-for Codex) and first keeps a copy of the file as it was in
-`~/Library/Application Support/Topdeck/Backups`. The hooks run a small script,
-`~/Library/Application Support/Topdeck/topdeck-agent-hook`, which writes one
-file per session into `~/Library/Application Support/Topdeck/Agents`: the
-session's state, its project folder, the app it runs in, its process ID, and
-the tool's own words for what it's waiting for. Your prompts, code, and tool
-output are never written, and nothing leaves your Mac. When a tool asks for
-permission, the request, including the tool's input such as a command or file
-contents, goes to Topdeck over a local socket, stays in memory only while the
-request waits, and never leaves your Mac. Disconnecting removes the
-hooks, and with no tool connected, the script and the session files too.
+On launch, Topdeck removes its own old hooks from `~/.claude/settings.json` and
+`~/.codex/hooks.json`. Each changed file is backed up to
+`~/Library/Application Support/Topdeck/Backups`; other hooks and settings are
+kept. After both files are clean, Topdeck deletes its old hook script, socket
+and session state folder. An unreadable or invalid settings file is left
+untouched, and cleanup is retried on the next launch.
 
 ## Sharing with Android
 

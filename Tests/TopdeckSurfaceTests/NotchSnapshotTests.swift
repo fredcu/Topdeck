@@ -26,7 +26,6 @@ private let meeting = Activity(
     countdown: Date(timeIntervalSinceNow: 272))
 private let copied = Activity(
     feature: .clipboard, symbol: "doc.on.clipboard.fill", title: "Copied", duration: .seconds(2))
-private let waiting = Activity(feature: .agents, symbol: "hand.raised.fill", title: "2 waiting", duration: .zero)
 private let downloading = Activity(
     feature: .network, symbol: "arrow.down.circle.fill", title: "24 MB/s", duration: .zero)
 private let downloaded = Activity(
@@ -44,9 +43,6 @@ private let playing = Activity(
     feature: .media, symbol: "music.note", title: "Midnight City", duration: .seconds(3), artwork: coverArt)
 private let timer = Activity(
     feature: .timer, symbol: "timer", title: "Focus", duration: .zero, countdown: Date(timeIntervalSinceNow: 1498))
-private let finished = Activity(
-    feature: .agents, symbol: "checkmark.circle.fill", title: "Build", duration: .seconds(3))
-private let oneWaiting = Activity(feature: .agents, symbol: "hand.raised.fill", title: "Topdeck", duration: .zero)
 
 private func recording(_ phase: RecordingPhase) -> Activity {
     Activity(feature: .capture, symbol: "record.circle", title: "Recording", duration: .seconds(1), recording: phase)
@@ -59,8 +55,6 @@ private let snapshotCases: [(name: String, metrics: NotchMetrics, events: [Notch
     ("copied", notched, [.show, .activity(copied)]),
     ("volume", notched, [.show, .activity(volume)]),
     ("ongoing", notched, [.show, .setOngoing(meeting)]),
-    ("ongoing-words", notched, [.show, .setOngoing(waiting)]),
-    ("ongoing-hover", notched, [.show, .setOngoing(waiting), .pointerEntered]),
     ("ongoing-speed", notched, [.show, .setOngoing(downloading)]),
     ("downloaded", notched, [.show, .activity(downloaded)]),
     ("pill-speed", notchless, [.show, .setOngoing(downloading)]),
@@ -77,8 +71,6 @@ private let snapshotCases: [(name: String, metrics: NotchMetrics, events: [Notch
     ("standin-expanded", standIn, [.show, .showFeature(.shelf)]),
     ("closed-playing", notched, [.show, .setOngoing(playing)]),
     ("closed-timer", notched, [.show, .setOngoing(timer)]),
-    ("closed-waiting-one", notched, [.show, .setOngoing(oneWaiting)]),
-    ("closed-finished", notched, [.show, .activity(finished)]),
     ("closed-recording-countdown", notched, [.show, .setOngoing(recording(.countdown(3)))]),
     ("closed-recording", notched, [.show, .setOngoing(recording(.running(since: .now - 102)))]),
     ("closed-recording-hover", notched, [.show, .setOngoing(recording(.running(since: .now - 102))), .pointerEntered]),
@@ -111,7 +103,7 @@ struct NotchSnapshotTests {
     }
 
     /// The densest layout: every space, its sub-tabs, the pin and Settings, and the resize corner, at
-    /// the smallest open size, with the Agents badge.
+    /// the smallest open size.
     @Test(arguments: [notched, notchless, standIn])
     func everySpaceFitsTheSmallestSize(metrics: NotchMetrics) throws {
         let preferences = Self.preferences()
@@ -120,7 +112,7 @@ struct NotchSnapshotTests {
         for space in SpaceID.allCases {
             try draw(
                 "smallest-\(space.rawValue)-\(metrics.notch == nil ? "pill" : metrics.notch?.height == 24 ? "standin" : "notch")",
-                metrics: metrics, events: [.show, .selectSpace(space)], preferences: preferences, badge: 12)
+                metrics: metrics, events: [.show, .selectSpace(space)], preferences: preferences)
         }
     }
 
@@ -129,7 +121,7 @@ struct NotchSnapshotTests {
         let preferences = Self.preferences()
         preferences.setSpace(.tools, hidden: true)
         preferences.setSpace(.agents, hidden: true)
-        try draw("wings-four", metrics: notched, events: [.show, .clicked], preferences: preferences, badge: 1)
+        try draw("wings-four", metrics: notched, events: [.show, .clicked], preferences: preferences)
     }
 
     /// A closed activity's pieces stay in their wings, clear of the camera housing, whether or not there is
@@ -177,7 +169,7 @@ struct NotchSnapshotTests {
     }
 
     private func draw(
-        _ name: String, metrics: NotchMetrics, events: [NotchEvent], preferences: NotchPreferences, badge: Int = 2
+        _ name: String, metrics: NotchMetrics, events: [NotchEvent], preferences: NotchPreferences
     ) throws {
         let engine = NotchEngine()
         engine.send(.setSpaces(preferences.spaceSet))
@@ -187,7 +179,6 @@ struct NotchSnapshotTests {
                 AnyView(Text("\(feature.title) content").frame(maxWidth: .infinity, maxHeight: .infinity))
             },
             now: { AnyView(Text("Now content").frame(maxWidth: .infinity, maxHeight: .infinity)) },
-            badge: { $0 == .agents ? badge : 0 },
             actions: { space, _ in
                 space == .shelf ? AnyView(DeckIconButton(.plus, label: "New") {}) : AnyView(EmptyView())
             },

@@ -23,16 +23,6 @@ struct AgentsFormatTests {
         #expect(AgentsFormat.wholeCost(0.4) == "$0" && AgentsFormat.wholeCost(1_234_567) == "$1,234,567")
     }
 
-    @Test func aSessionsAgeIsNowThenMinutesHoursAndDays() {
-        let now = Date(timeIntervalSince1970: 1_793_000_000)
-        func text(_ seconds: TimeInterval) -> String {
-            AgentsFormat.elapsed(since: now.addingTimeInterval(-seconds), now: now)
-        }
-        #expect(text(0) == "now" && text(59) == "now" && text(-30) == "now", "a clock that runs ahead is still now")
-        #expect(text(60) == "1m" && text(119) == "1m" && text(59 * 60 + 59) == "59m")
-        #expect(text(3600) == "1h" && text(23 * 3600 + 3599) == "23h")
-        #expect(text(86_400) == "1d" && text(3 * 86_400 + 5000) == "3d")
-    }
 }
 
 @MainActor

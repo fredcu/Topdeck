@@ -34,9 +34,13 @@ struct NotchPreferencesTests {
     }
 
     @Test func unknownStoredFeaturesAreIgnored() {
-        defaults.set(["notes", "a-feature-from-the-future"], forKey: "disabledFeatures")
-        let disabled = NotchPreferences(defaults: defaults).disabledFeatures
+        defaults.set(["notes", "agents", "a-feature-from-the-future"], forKey: "disabledFeatures")
+        defaults.set(["agents", "usage", "notes"], forKey: "seenFeatures")
+        let preferences = NotchPreferences(defaults: defaults)
+        let disabled = preferences.disabledFeatures
         #expect(disabled == Set([.notes]).union(NotchPreferences.offByDefault))
+        #expect(preferences.isEnabled(.usage), "the old Agents feature does not disable usage")
+        #expect(defaults.stringArray(forKey: "seenFeatures") == FeatureID.allCases.map(\.rawValue))
     }
 
     @Test func spacesStartInTheirDefaultOrderAllShown() {

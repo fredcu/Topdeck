@@ -27,7 +27,7 @@ public enum Deck {
     public static let tertiary = Color(hex: 0x8791A6)
     /// A space's label while it isn't the open one.
     public static let navInactive = Color(hex: 0xA4AEC2)
-    /// Needs you: a waiting agent, a meeting about to start, the active warning. Never decoration.
+    /// Needs you: a meeting about to start or the active warning. Never decoration.
     public static let signal = Color(hex: 0xFFB340)
     /// State: on, done, running.
     public static let go = Color(hex: 0x32D74B)

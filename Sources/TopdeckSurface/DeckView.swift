@@ -72,7 +72,7 @@ struct DeckView: View {
     }
 
     /// The spaces of one wing, falling back to tighter pills when the smallest deck has no room for the
-    /// usual ones with a badge.
+    /// usual ones.
     private func wing(_ spaces: [SpaceID]) -> some View {
         ViewThatFits(in: .horizontal) {
             wingRow(spaces, compact: false)
@@ -84,10 +84,7 @@ struct DeckView: View {
     private func wingRow(_ spaces: [SpaceID], compact: Bool) -> some View {
         HStack(spacing: compact ? 2 : 4) {
             ForEach(spaces) { item in
-                DeckNavItem(
-                    item.title, accent: item.accent, selected: item == space, badge: content.badge(item),
-                    compact: compact
-                ) {
+                DeckNavItem(item.title, accent: item.accent, selected: item == space, compact: compact) {
                     engine.send(.selectSpace(item))
                 }
             }

@@ -11,7 +11,7 @@ import TopdeckUsage
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let preferences = NotchPreferences()
     private let usage = UsageFeature()
-    private let agents = AgentsFeature()
+    private let agentHookCleanup = AgentHookCleanup()
     /// The Sound tab: devices, and every app's volume.
     private let mixer = Mixer()
     private let media = MediaFeature()
@@ -84,7 +84,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var featureList: [any NotchFeature] {
         [
             media, shelf, clipboard, capture, calendar, notes, shortcuts, timer, storage, network, usage,
-            agents, monitors, admin, performance, weather,
+            monitors, admin, performance, weather,
         ]
     }
 
@@ -179,7 +179,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case .timer: return AnyView(timer.view)
         case .storage: return AnyView(storage.view)
         case .network: return AnyView(network.view)
-        case .usage, .agents: return AnyView(EmptyView())  // the Agents screen draws them
+        case .usage: return AnyView(EmptyView())  // the Agents screen draws it
         case .monitors: return AnyView(monitors.view)
         case .admin:
             return AnyView(
@@ -200,9 +200,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     shortcuts: enabled.contains(.shortcuts) ? shortcuts : nil,
                     sleepDisplays: { [monitors] in monitors.sleepDisplays() }))
         case .agents:
-            return AnyView(
-                AgentsScreen(
-                    agents: enabled.contains(.agents) ? agents : nil, usage: enabled.contains(.usage) ? usage : nil))
+            guard enabled.contains(.usage) else { return nil }
+            return AnyView(AgentsScreen(usage: usage))
         case .mac:
             return AnyView(
                 MacScreen(
@@ -238,8 +237,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case .timer, .storage: return nil
         case .usage:
             return AnyView(usage.settingsView)  // sections of its own
-        case .agents:
-            return section(agents.settingsView)
         case .monitors: return nil
         case .admin: return nil
         case .performance: return nil
@@ -249,6 +246,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func section(_ rows: some View) -> AnyView { AnyView(Section { rows }) }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        agentHookCleanup.runIfNeeded()
         NSApp.mainMenu = .hiddenEditMenu()
         let content = NotchContent(
             feature: { [unowned self] in self.featureView(for: $0) },
@@ -261,7 +259,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                         weather: preferences.isEnabled(.weather) ? weather : nil,
                         model: nowModel, openNote: { [weak self] in self?.pinnedNotes.present($0.id) }))
             },
-            badge: { [unowned self] in $0 == .agents ? agents.waitingCount : 0 },
             actions: { [unowned self] space, feature in
                 if space == .now {
                     return AnyView(
@@ -281,15 +278,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             screen: { [unowned self] space, enabled in screen(for: space, enabled: enabled) },
             slot: { [unowned self] space in
                 guard space == .now else { return AnyView(EmptyView()) }
-                // An agent waiting for an answer comes first, then a meeting about to start, then the field.
-                let agent =
-                    preferences.isEnabled(.agents)
-                    ? AgentRequestBar(agents: agents, open: { [weak self] in self?.coordinator?.open($0) })
-                        .map { AnyView($0) }
-                    : nil
                 return AnyView(
                     NowSlot(
-                        agent: agent, calendar: preferences.isEnabled(.calendar) ? calendar : nil,
+                        calendar: preferences.isEnabled(.calendar) ? calendar : nil,
                         notes: preferences.isEnabled(.notes) ? notes : nil, model: nowModel))
             },
             join: { [calendar] url in calendar.join(url: url) },
@@ -298,18 +289,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 switch space {
                 case .shelf: shelf.headerLeading()
                 case .clipboard: clipboard.headerLeading()
-                case .agents:
-                    AnyView(
-                        AgentsTitle(
-                            agents: preferences.isEnabled(.agents) ? agents : nil,
-                            usage: preferences.isEnabled(.usage) ? usage : nil))
                 default: nil
                 }
             },
             hasRow: { [unowned self] space in
-                space.hasSecondRow(
-                    shelfFilled: !shelf.items.isEmpty, clipboardHistory: clipboard.showsHistory,
-                    agentsRow: preferences.isEnabled(.usage) || agents.waitingCount > 0)
+                space.hasSecondRow(shelfFilled: !shelf.items.isEmpty, clipboardHistory: clipboard.showsHistory)
             })
         let coordinator = PanelCoordinator(preferences: preferences, content: content)
         // Esc closes an open add field first, and the deck only when there is none.
@@ -369,8 +353,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         accessories.onActivity = { [weak coordinator] in coordinator?.broadcast(.activity($0)) }
         usage.onActivity = { [weak coordinator] in coordinator?.broadcast(.activity($0)) }
         usage.openSettings = { [weak self] in self?.settings.show(.space(.agents)) }
-        agents.onActivity = { [weak coordinator] in coordinator?.broadcast(.activity($0)) }
-        agents.onOngoing = { [weak coordinator] in coordinator?.setOngoing($0, for: .agents) }
         // A phone asking to send opens the notch on the shelf, where its request is.
         // Hovering the volume in the closed notch opens the Sound tab, where everything else is.
         volume.onActivity = { [weak coordinator, preferences] activity in

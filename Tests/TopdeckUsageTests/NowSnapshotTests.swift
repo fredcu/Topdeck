@@ -32,7 +32,7 @@ struct NowSnapshotTests {
         var notes = 5
         var playing = false
         var lyrics = true
-        var agent = false
+        var meetingSoon = false
         var timer = false
         var adding = false
         /// The add field as a note, with a colour and a window picked.
@@ -50,7 +50,6 @@ struct NowSnapshotTests {
         let weather: WeatherFeature
         let media: MediaFeature
         let timer: TimerFeature
-        let agents: AgentsFeature
         let model = NowModel()
         let folder = FileManager.default.temporaryDirectory.appending(path: "NowShots-\(UUID().uuidString)")
 
@@ -70,7 +69,8 @@ struct NowSnapshotTests {
             if sample.events {
                 today = [
                     DayEvent(
-                        id: "sync", title: "Team sync", start: now + 36 * 60, end: now + 96 * 60, meeting: meet),
+                        id: "sync", title: "Team sync", start: now + (sample.meetingSoon ? 15 : 36) * 60,
+                        end: now + (sample.meetingSoon ? 75 : 96) * 60, meeting: meet),
                     DayEvent(id: "dinner", title: "Dinner booking", start: now + 50 * 60, end: now + 110 * 60),
                 ]
                 // Dots on the days the boards mark, counted back from the day they show (31 October).
@@ -136,14 +136,6 @@ struct NowSnapshotTests {
             timer = TimerFeature(defaults: defaults())
             if sample.timer { timer.start(1498) }
 
-            agents = AgentsFeature(defaults: defaults())
-            if sample.agent {
-                let json = #"""
-                    {"session_id":"s-1","hook_event_name":"PermissionRequest","cwd":"/work/Topdeck","tool_name":"Bash",
-                     "tool_input":{"command":"git push origin main"}}
-                    """#
-                agents.received(try AgentRequest.parse(Data(json.utf8), tool: .claude))
-            }
             if sample.adding {
                 model.begin()
                 model.draft = "Call school 3pm"
@@ -227,7 +219,6 @@ struct NowSnapshotTests {
                         media: world.media, calendar: world.calendar, notes: world.notes, weather: world.weather,
                         model: world.model, openNote: { _ in }))
             },
-            badge: { $0 == .agents ? 1 : 0 },
             actions: { space, _ in
                 space == .now
                     ? AnyView(NowActions(timer: world.timer, model: world.model, canAdd: true)) : AnyView(EmptyView())
@@ -235,9 +226,7 @@ struct NowSnapshotTests {
             dropFiles: { _ in false }, openSettings: {},
             slot: { _ in
                 AnyView(
-                    NowSlot(
-                        agent: AgentRequestBar(agents: world.agents, open: { _ in }).map { AnyView($0) },
-                        calendar: world.calendar, notes: world.notes, model: world.model))
+                    NowSlot(calendar: world.calendar, notes: world.notes, model: world.model))
             })
         return NotchView(engine: engine, metrics: Self.metrics, preferences: preferences, content: content)
     }
@@ -300,7 +289,9 @@ struct NowSnapshotTests {
 
     @Test func nowPlaying() throws { try single("NowPlaying", Sample(playing: true)) }
 
-    @Test func nowAlert() throws { try single("NowAlert", Sample(playing: true, agent: true, timer: true)) }
+    @Test func nowMeeting() throws {
+        try single("NowMeeting", Sample(playing: true, meetingSoon: true, timer: true, adding: true))
+    }
 
     @Test func nowAdd() throws { try single("NowAdd", Sample(adding: true, day: 3)) }
 
@@ -327,7 +318,7 @@ struct NowSnapshotTests {
         let size = Self.smallest
         try single("NowToday-min", Sample(), size: size)
         try single("NowPlaying-min", Sample(playing: true), size: size)
-        try single("NowAlert-min", Sample(playing: true, agent: true, timer: true), size: size)
+        try single("NowMeeting-min", Sample(playing: true, meetingSoon: true, timer: true, adding: true), size: size)
         try single("NowAdd-min", Sample(adding: true, day: 3), size: size)
         try single("NoteAdd-min", Sample(noteAdd: true), size: size)
         try single("NoteAdd-style-min", Sample(stylePanel: true), size: size)

@@ -4,7 +4,7 @@ import Foundation
 /// A feature that can own the expanded notch.
 public enum FeatureID: String, CaseIterable, Hashable, Sendable {
     case media, sound, shelf, clipboard, capture, calendar, notes, shortcuts, timer, storage, network
-    case usage, agents, monitors, admin, performance, weather
+    case usage, monitors, admin, performance, weather
 
     /// SF Symbol for the feature's page in Settings, beside System Settings' own symbols. The deck
     /// itself shows text labels and its own icons. Every name here exists on macOS 14.6, the oldest
@@ -23,7 +23,6 @@ public enum FeatureID: String, CaseIterable, Hashable, Sendable {
         case .storage: "internaldrive"
         case .network: "arrow.up.arrow.down.circle"
         case .usage: "gauge.with.needle"
-        case .agents: "apple.terminal"
         case .admin: "gearshape.2"
         case .monitors: "display.2"
         case .performance: "cpu"
@@ -51,7 +50,6 @@ public enum FeatureID: String, CaseIterable, Hashable, Sendable {
         case .storage: "Storage"
         case .network: "Network"
         case .usage: "AI Usage"
-        case .agents: "Agents"
         case .admin: "System Admin"
         case .monitors: "Monitors"
         case .performance: "Performance"

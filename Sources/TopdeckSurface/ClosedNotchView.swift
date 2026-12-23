@@ -119,8 +119,6 @@ struct ClosedNotchView: View {
             DeckIconView(icon).foregroundStyle(Deck.secondary)
         case .text(let text):
             Text(text).font(.system(size: 13, weight: .semibold)).foregroundStyle(Deck.secondary).lineLimit(1)
-        case .badge(let count):
-            DeckBadge(count)
         case .recording(let phase):
             recording(phase)
         }

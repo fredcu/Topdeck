@@ -31,10 +31,10 @@ public enum SpaceID: String, CaseIterable, Codable, Hashable, Identifiable, Send
     /// The features whose views the space shows, on its page or in the screens that slide over it.
     public var features: [FeatureID] {
         switch self {
-        case .now: [.media, .agents, .calendar, .notes, .weather, .timer]
+        case .now: [.media, .calendar, .notes, .weather, .timer]
         case .shelf: [.shelf]
         case .clipboard: [.clipboard]
-        case .agents: [.agents, .usage]
+        case .agents: [.usage]
         case .mac: [.performance, .sound, .monitors, .network, .storage, .admin]
         case .tools: [.capture, .timer, .shortcuts]
         }
@@ -61,12 +61,12 @@ public enum SpaceID: String, CaseIterable, Codable, Hashable, Identifiable, Send
     /// with nothing of the page's own in it is not drawn, and the body moves up. Now and Agents (its period
     /// and refresh, while usage is on) keep theirs; the Shelf's holds its files, the Clipboard's its history.
     /// A detail screen always has one: its back button lives there.
-    public func hasSecondRow(shelfFilled: Bool, clipboardHistory: Bool, agentsRow: Bool = true) -> Bool {
+    public func hasSecondRow(shelfFilled: Bool, clipboardHistory: Bool) -> Bool {
         switch self {
         case .now: true
         case .shelf: shelfFilled
         case .clipboard: clipboardHistory
-        case .agents: agentsRow
+        case .agents: true
         case .tools, .mac: false
         }
     }
@@ -90,7 +90,7 @@ extension FeatureID {
         case .media, .calendar, .weather, .notes: .now
         case .shelf: .shelf
         case .clipboard: .clipboard
-        case .agents, .usage: .agents
+        case .usage: .agents
         case .sound, .monitors, .network, .storage, .admin, .performance: .mac
         case .capture, .shortcuts, .timer: .tools
         }

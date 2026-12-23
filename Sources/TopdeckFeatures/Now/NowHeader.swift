@@ -49,11 +49,9 @@ public struct NowActions: View {
     }
 }
 
-/// The one slot between Now's clock and its actions. An agent waiting for an answer comes first, then a
-/// meeting about to start, then the add field when it is open; otherwise nothing. The rows below never
-/// move for any of them.
+/// The one slot between Now's clock and its actions. A meeting about to start comes first, then the
+/// add field when it is open; otherwise nothing. The rows below never move for either.
 public struct NowSlot: View {
-    let agent: AnyView?
     let calendar: CalendarFeature?
     let notes: NotesFeature?
     let model: NowModel
@@ -61,17 +59,14 @@ public struct NowSlot: View {
     /// How soon a meeting with a link counts as about to start: the half hour the agenda used to signal.
     public nonisolated static let aboutToStart: TimeInterval = 30 * 60
 
-    public init(agent: AnyView?, calendar: CalendarFeature?, notes: NotesFeature?, model: NowModel) {
-        self.agent = agent
+    public init(calendar: CalendarFeature?, notes: NotesFeature?, model: NowModel) {
         self.calendar = calendar
         self.notes = notes
         self.model = model
     }
 
     public var body: some View {
-        if let agent {
-            agent
-        } else if let calendar, let meeting = Self.meeting(in: calendar.events, now: .now) {
+        if let calendar, let meeting = Self.meeting(in: calendar.events, now: .now) {
             MeetingBar(calendar: calendar, event: meeting)
         } else if model.isAdding {
             NowAddField(calendar: calendar, notes: notes, model: model)

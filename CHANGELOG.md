@@ -24,7 +24,7 @@
 - An empty Shelf is a drop zone with an illustration and a Choose Files… button; with files, Add Files… is an icon in the second row, and dragging files over the tiles shows how many will be added.
 - Recording stops only once on repeated clicks. Cancelling an export and retrying keeps the new task's state; exports use separate temporary files and replace an existing output without deleting it first.
 - Topdeck starts from ILoveNotch 1.4.0, without Mirror, Android sharing, the App Store edition or Sparkle.
-- A new deck: black at the notch, fading to a deep blue-grey, 700 by 430 to begin with, and a colour for each space. Six spaces sit in two wings beside the camera: Now, Shelf and Clipboard on the left, Tools, Agents and Mac on the right, with sub-tabs for Agents and Mac. Settings reorders and hides them. Now shows what's playing, the agent waiting, the day's events and notes, a month, the weather, the timer and Keep Awake. The Glass theme, the tab row and the app drawer are gone.
+- A new deck: black at the notch, fading to a deep blue-grey, 700 by 430 to begin with, and a colour for each space. Six spaces sit in two wings beside the camera: Now, Shelf and Clipboard on the left, Tools, Agents and Mac on the right, with Mac detail screens. Settings reorders and hides them. Now shows what's playing, the day's events and notes, a month, the weather, the timer and Keep Awake. The Glass theme, the tab row and the app drawer are gone.
 - Now's add field is an icon, the text and one style button: the icon shows whether the entry is an event or a note and switches it, and a note's colour and window are set in a small panel under the button.
 - Notes live in Now: the add field takes a colour and a window, a click opens a note in a floating window, and a right-click colours, pins, shares, reveals or deletes it. Search is in the Command Bar.
 - Settings has one page, Shortcuts & Windows, for Windows, Window Switcher, Command Bar and Input Sources.
@@ -34,8 +34,7 @@
 - Windows: shortcuts for halves, thirds, quarters, almost maximize and the next display, drag to snap, and saved
   layouts.
 - Clipboard pastes into the app in front, as plain text if you like, removes tracking from links, and skips apps you list.
-- Agents: answer Claude Code and Codex permission requests and Claude's questions from the notch.
-- Agents has three columns like Now: sessions (or the period's total, share and last 30 days) on the left, and a table with each tool's spend beside its quota on the right.
+- Agents shows AI usage only: the period summary beside each tool's spend, tokens and quota.
 - Keep Awake: keep the screen on or let it sleep, and stay awake until a chosen time.
 - Input Sources: each app gets its own keyboard input source when you switch to it, Chinese ones included.
 - Storage: clean Xcode's DerivedData, device support, archives, and caches, and see what fills the home folder. Items go to the Trash after a review.

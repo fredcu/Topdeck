@@ -10,9 +10,9 @@ Your Mac's notch, turned into a deck of everyday tools.
   <img src="docs/images/now.png" width="760" alt="The Now space: today's events and notes, a month, the weather and what's playing">
 </p>
 
-Topdeck lives in the camera notch. Closed, it shows what is going on (a recording, a waiting agent, the
-song, a timer) on either side of the camera. Hover or click and it opens into a deck of six spaces: your
-day, a file shelf, the clipboard, capture tools, your AI coding agents and the Mac itself. On a display
+Topdeck lives in the camera notch. Closed, it shows what is going on (a recording, the song, a timer) on
+either side of the camera. Hover or click and it opens into a deck of six spaces: your day, a file shelf,
+the clipboard, capture tools, AI usage and the Mac itself. On a display
 without a notch it draws one in the menu bar, or floats as a small pill.
 
 It is native SwiftUI and AppKit, local-first, with no account and no telemetry.
@@ -53,10 +53,7 @@ and skips apps you list or items an app marks as secret.
 
 <img src="docs/images/agents.png" width="760" alt="Spend by tool and quota left for Claude, Codex, Antigravity, Cline and Grok">
 
-- Answer Claude Code and Codex permission requests, and Claude's questions, from the notch.
-- See which sessions are working and which are waiting, and jump to their terminal.
-- What each tool cost and how many tokens it used today, this week, this month or ever, and how much of
-  its 5-hour, weekly and monthly quota is left, with a mark for where even use would be.
+- See token use, cost, quota left and rate-limit resets for Today, 7 Days, 30 Days or All.
 
 ### Mac
 
@@ -76,12 +73,11 @@ packages.
 <p>
   <img src="docs/images/closed-recording.png" height="32" alt="A recording's dot and clock">&nbsp;
   <img src="docs/images/closed-playing.png" height="32" alt="Album art and music bars">&nbsp;
-  <img src="docs/images/closed-agent.png" height="32" alt="An agent waiting for an answer">&nbsp;
   <img src="docs/images/closed-timer.png" height="32" alt="A running timer">
 </p>
 
-Live activities sit beside the camera: a recording, the song, an agent that needs you, a timer, a meeting
-about to start, a volume change. Nothing is drawn over the camera itself.
+Live activities sit beside the camera: a recording, the song, a timer, a meeting about to start, a volume
+change. Nothing is drawn over the camera itself.
 
 ### Also
 

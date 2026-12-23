@@ -397,14 +397,14 @@ struct NotchReducerTests {
         func features(_ events: NotchEvent...) -> Set<FeatureID> { after(events).onScreen }
         #expect(features(.show).isEmpty)
         #expect(
-            features(.show, .clicked) == [.media, .agents, .calendar, .notes, .weather, .timer], "everything Now shows")
-        #expect(features(.show, .showFeature(.usage)) == [.agents, .usage], "one page")
+            features(.show, .clicked) == [.media, .calendar, .notes, .weather, .timer], "everything Now shows")
+        #expect(features(.show, .showFeature(.usage)) == [.usage], "one page")
         #expect(
             features(.show, .selectSpace(.mac)) == [.performance, .monitors], "Mac's page: performance and brightness")
         #expect(features(.show, .showFeature(.sound)) == [.performance, .monitors, .sound])
         #expect(features(.show, .showFeature(.clipboard)) == [.clipboard], "the one view")
         #expect(features(.show, .selectSpace(.tools)) == [.capture, .timer, .shortcuts])
-        #expect(features(.show, .setSpaces(only(.media, .agents)), .selectSpace(.now)) == [.media, .agents])
+        #expect(features(.show, .setSpaces(only(.media)), .selectSpace(.now)) == [.media])
     }
 
     @Test func eachFeatureRunsFullyOnlyWhileItsSpaceShowsIt() {
@@ -415,12 +415,12 @@ struct NotchReducerTests {
         #expect(phases(after()).values.allSatisfy { $0 == .stopped })
         let now = phases(after(.show, .clicked))
         #expect(
-            Set(now.filter { $0.value == .foreground }.keys) == [.media, .agents, .calendar, .notes, .weather, .timer])
+            Set(now.filter { $0.value == .foreground }.keys) == [.media, .calendar, .notes, .weather, .timer])
         let clipboard = phases(after(.show, .showFeature(.clipboard)))
         #expect(Set(clipboard.filter { $0.value == .foreground }.keys) == [.clipboard])
         #expect(clipboard[.shelf] == .background && clipboard[.media] == .background)
         let usage = phases(after(.show, .showFeature(.usage)))
-        #expect(Set(usage.filter { $0.value == .foreground }.keys) == [.agents, .usage], "both on one page")
+        #expect(Set(usage.filter { $0.value == .foreground }.keys) == [.usage], "the usage screen")
         let storage = phases(after(.show, .showFeature(.storage)))
         #expect(Set(storage.filter { $0.value == .foreground }.keys) == [.performance, .monitors, .storage])
         #expect(storage[.network] == .background && storage[.admin] == .background)

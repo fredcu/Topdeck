@@ -284,45 +284,39 @@ public struct DeckField: View {
 
 // MARK: Navigation
 
-/// A space's label in a wing: a pill in the space's accent at 18% with accent text when selected, with an
-/// optional signal badge. `compact` is the tighter pill a wing falls back to when the deck is at its
-/// smallest.
+/// A space's label in a wing: a pill in the space's accent at 18% with accent text when selected. `compact` is
+/// the tighter pill a wing falls back to when the deck is at its smallest.
 public struct DeckNavItem: View {
     let title: String
     let accent: Color
     let selected: Bool
-    let badge: Int
     let compact: Bool
     let action: () -> Void
 
     public init(
-        _ title: String, accent: Color = Deck.Accent.now, selected: Bool, badge: Int = 0, compact: Bool = false,
+        _ title: String, accent: Color = Deck.Accent.now, selected: Bool, compact: Bool = false,
         action: @escaping () -> Void
     ) {
         self.title = title
         self.accent = accent
         self.selected = selected
-        self.badge = badge
         self.compact = compact
         self.action = action
     }
 
     public var body: some View {
         Button(action: action) {
-            HStack(spacing: 6) {
-                Text(title)
-                if badge > 0 { DeckBadge(badge) }
-            }
-            .font(.system(size: 13, weight: .semibold))
-            .foregroundStyle(selected ? accent : Deck.navInactive)
-            .fixedSize()
-            .padding(.horizontal, compact ? 8 : 12)
-            .frame(height: Deck.Metric.navHeight)
-            .background(Capsule().fill(selected ? accent.tint(0.18) : .clear))
-            .contentShape(Capsule())
+            Text(title)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(selected ? accent : Deck.navInactive)
+                .fixedSize()
+                .padding(.horizontal, compact ? 8 : 12)
+                .frame(height: Deck.Metric.navHeight)
+                .background(Capsule().fill(selected ? accent.tint(0.18) : .clear))
+                .contentShape(Capsule())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(badge > 0 ? "\(title), \(badge) waiting" : title)
+        .accessibilityLabel(title)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
@@ -431,23 +425,6 @@ public enum DeckTone: Sendable {
         case .stop: Deck.stop
         case .quiet: Deck.tertiary
         }
-    }
-}
-
-/// A count in an amber pill: agents waiting. Black text on signal.
-public struct DeckBadge: View {
-    let count: Int
-
-    public init(_ count: Int) { self.count = count }
-
-    public var body: some View {
-        Text("\(count)")
-            .font(.system(size: 11, weight: .bold))
-            .monospacedDigit()
-            .foregroundStyle(Deck.onFill)
-            .padding(.horizontal, 4)
-            .frame(minWidth: 16, minHeight: 16)
-            .background(Capsule().fill(Deck.signal))
     }
 }
 

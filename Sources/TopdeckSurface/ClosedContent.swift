@@ -28,8 +28,6 @@ struct ClosedContent: Equatable {
         case equalizer(playing: Bool, accent: ActivityTint?)
         case icon(DeckIcon)
         case text(String)
-        /// A count of what needs you.
-        case badge(Int)
         /// A recording's count, clock, or (with the pointer on it) Pause and Stop.
         case recording(RecordingPhase)
     }
@@ -61,8 +59,6 @@ struct ClosedContent: Equatable {
             return
         }
         let symbol = activity.symbol
-        let waiting = activity.feature == .agents && symbol == "hand.raised.fill"
-        let finished = activity.feature == .agents && symbol == "checkmark.circle.fill"
         if let artwork = activity.artwork {
             leading = .artwork(artwork)
         } else if let icon = DeckIcon.matching(symbol: symbol) {
@@ -85,17 +81,7 @@ struct ClosedContent: Equatable {
             label = activity.title
         }
 
-        if waiting {
-            tone = .signal
-            // "3 waiting" names no project: say what it is, and count.
-            if let count = Int(activity.title.split(separator: " ").first ?? ""), activity.title.hasSuffix("waiting") {
-                label = "Agents"
-                trailing = .badge(count)
-            }
-        } else if symbol == "checkmark.circle.fill" {
-            tone = .go
-            if finished { trailing = .text("Done") }
-        }
+        if symbol == "checkmark.circle.fill" { tone = .go }
     }
 
     /// A held recording's length: "0:42", or "1:02:03" past the hour.
@@ -150,7 +136,6 @@ struct ClosedContent: Equatable {
         case .equalizer: CGFloat(MusicBars.width)
         case .icon: Self.iconSide
         case .text(let text): Self.width(text, Self.labelFont)
-        case .badge(let count): count > 9 ? 22 : 16
         case .recording: Self.recordingWidth
         }
     }

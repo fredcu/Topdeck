@@ -10,8 +10,6 @@ public struct NotchContent {
     public var feature: (FeatureID) -> AnyView
     /// What Now shows under its second row: its three columns.
     public var now: () -> AnyView
-    /// The count on a space's label in its wing: agents waiting. Zero shows none.
-    public var badge: (SpaceID) -> Int
     /// A space's own actions in the second row, before pin and Settings. The feature is the open detail screen, if any.
     public var actions: (SpaceID, FeatureID?) -> AnyView
     /// Files dropped on the notch; returns whether they were accepted.
@@ -37,7 +35,6 @@ public struct NotchContent {
     public init(
         feature: @escaping (FeatureID) -> AnyView,
         now: @escaping () -> AnyView,
-        badge: @escaping (SpaceID) -> Int = { _ in 0 },
         actions: @escaping (SpaceID, FeatureID?) -> AnyView = { _, _ in AnyView(EmptyView()) },
         dropFiles: @escaping ([URL]) -> Bool,
         openSettings: @escaping () -> Void,
@@ -50,7 +47,6 @@ public struct NotchContent {
     ) {
         self.feature = feature
         self.now = now
-        self.badge = badge
         self.actions = actions
         self.dropFiles = dropFiles
         self.openSettings = openSettings

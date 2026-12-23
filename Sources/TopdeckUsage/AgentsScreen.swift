@@ -3,21 +3,16 @@ import SwiftUI
 import TopdeckFeatures
 import TopdeckSurface
 
-/// The Agents space's body, as the board: three columns like Now's. Left, the agents that need you and the ones
-/// at work, or with none the period at a glance. Middle and right are one table, a row for each tool: what it
-/// cost, and how much of its quota is left. A part is left out when its feature is off.
+/// The Agents space's body: the period at a glance beside one table of tool usage and quotas.
 public struct AgentsScreen: View {
-    let agents: AgentsFeature?
     let usage: UsageFeature?
 
-    public init(agents: AgentsFeature?, usage: UsageFeature?) {
-        self.agents = agents
+    public init(usage: UsageFeature?) {
         self.usage = usage
     }
 
     public var body: some View {
-        // Times to a reset ("3h 12m") and since a session moved ("2m") move on once a minute, only while the
-        // screen is on.
+        // Times to a reset ("3h 12m") move on once a minute, only while the screen is on.
         TimelineView(.periodic(from: .now, by: 60)) { context in
             // Now's columns sit 18 in from the deck's sides; Agents is given 14, so it takes the other 4 itself.
             GeometryReader { proxy in
@@ -32,37 +27,28 @@ public struct AgentsScreen: View {
 
     @ViewBuilder private func columns(now: Date, width: CGFloat) -> some View {
         let widths = AgentsUsage.columns(width: width)
-        let sessions = agents.flatMap { $0.hasActivity ? $0 : nil }
         if let usage {
             HStack(alignment: .top, spacing: Deck.Metric.columnGap) {
                 if usage.enabledProviders.isEmpty {
-                    if let sessions {
-                        AgentsColumn(agents: sessions, now: now).frame(width: widths.left)
-                        DeckRule()
-                    }
                     UsageOnboarding(usage: usage)
                 } else {
-                    usageColumns(usage, sessions: sessions, widths: widths, now: now)
+                    usageColumns(usage, widths: widths, now: now)
                 }
             }
-        } else if let sessions {
-            AgentsColumn(agents: sessions, now: now)
         }
     }
 
     @ViewBuilder private func usageColumns(
-        _ usage: UsageFeature, sessions: AgentsFeature?, widths: (left: Double, middle: Double), now: Date
+        _ usage: UsageFeature, widths: (left: Double, middle: Double), now: Date
     ) -> some View {
         let tools = usage.toolUsage(now: now)
         let rows = AgentsUsage.table(tools: tools, blocks: usage.quotaBlocks(now: now))
         let empty = DeckEmptyLine(usage.refreshing.isEmpty ? "No usage" : "Checking…")
-        if sessions == nil && tools.isEmpty && rows.isEmpty {
+        if tools.isEmpty && rows.isEmpty {
             empty
         } else {
             Group {
-                if let sessions {
-                    AgentsColumn(agents: sessions, now: now)
-                } else if tools.isEmpty {
+                if tools.isEmpty {
                     empty
                 } else {
                     UsageSummary(tools: tools, days: usage.dailySpend(now: now), periodDays: usage.periodDays(now: now))
@@ -76,54 +62,6 @@ public struct AgentsScreen: View {
                 UsageTable(rows: rows, middle: widths.middle)
             }
         }
-    }
-}
-
-/// The second row's left side: how many agents wait for you, nothing when none does (the navigation names the
-/// space). With sessions listed the period's total sits beside it, since the left column no longer shows it.
-public struct AgentsTitle: View {
-    let agents: AgentsFeature?
-    let usage: UsageFeature?
-
-    public init(agents: AgentsFeature?, usage: UsageFeature?) {
-        self.agents = agents
-        self.usage = usage
-    }
-
-    public var body: some View {
-        let waiting = agents?.waitingCount ?? 0
-        let title = Text("\(waiting) waiting").deckText(.title).lineLimit(1)
-        if waiting == 0 {
-            EmptyView()
-        } else if let usage {
-            let totals = AgentsUsage.totals(usage.toolUsage())
-            // The tokens go first, then the cost, when the row is short of room.
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 12) {
-                    title
-                    cost(totals.cost)
-                    tokens(totals.tokens)
-                }
-                HStack(spacing: 12) {
-                    title
-                    cost(totals.cost)
-                }
-                title
-            }
-        } else {
-            title
-        }
-    }
-
-    @ViewBuilder private func cost(_ dollars: Double?) -> some View {
-        if let dollars {
-            Text(AgentsFormat.cost(dollars)).font(.system(size: 13, weight: .semibold).monospacedDigit())
-                .foregroundStyle(Deck.secondary).lineLimit(1)
-        }
-    }
-
-    @ViewBuilder private func tokens(_ count: Int) -> some View {
-        if count > 0 { Text(AgentsFormat.tokens(count)).deckText(.caption).lineLimit(1) }
     }
 }
 

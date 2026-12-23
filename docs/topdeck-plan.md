@@ -26,7 +26,6 @@ OmniMac (MIT), Atoll (MIT) and MacTools (GPL-3.0-only).
 
 | Branch | Start from |
 |---|---|
-| `agent-approvals` | Atoll `Features/Agents`, `Features/AgentsUI` (MIT) |
 | `window-manager` | Rectangle (MIT), and KeyboardShortcuts (MIT) for the shortcut recorder |
 | `clipboard-plus` | Maccy (MIT) for ignore rules and plain paste, on the existing Clipboard feature |
 | `capture-tools` | capcap (MIT), then OmniMac `Features/Tools` (MIT) for what it lacks |
@@ -41,7 +40,7 @@ OmniMac (MIT), Atoll (MIT) and MacTools (GPL-3.0-only).
 ## Scope
 
 Kept from the base: notch surface, no-notch display support, Media, Shelf with AirDrop, Calendar,
-Notes, Shortcuts, Timer, Keep Awake, Sound, AI Usage, Agents, volume HUD, Show in Notch.
+Notes, Shortcuts, Timer, Keep Awake, Sound, AI Usage in the Agents space, volume HUD, Show in Notch.
 Network stays for now and gets a keep-or-cut decision later.
 
 Removed: Mirror, Android Quick Share, App Store edition, Sparkle updates, equaliser, app cleaner,
@@ -55,15 +54,11 @@ Each line is one branch.
 Batch 1 (merged):
 
 1. `sticky-notes`: pinned notes, design below.
-2. `agent-approvals`: answer Claude Code and Codex permission requests and `AskUserQuestion` prompts
-   from the notch. Adapt Atoll's blocking hook. Put the socket in the user's Application Support
-   folder with `0600` set before listening, not in `/tmp`. If Topdeck is not running or does not
-   answer, the agent's normal prompt must take over. Never approve by default.
-3. `window-manager`: halves, thirds, quarters, almost-maximize, next display, drag-to-snap, saved
+2. `window-manager`: halves, thirds, quarters, almost-maximize, next display, drag-to-snap, saved
    layouts.
-4. `clipboard-plus`: paste as plain text, strip link tracking parameters, app ignore list. Extend
+3. `clipboard-plus`: paste as plain text, strip link tracking parameters, app ignore list. Extend
    the existing Clipboard feature. Password manager content is never recorded.
-5. `capture-tools`: area screenshot with annotation, pin an image on screen, OCR, QR recognition,
+4. `capture-tools`: area screenshot with annotation, pin an image on screen, OCR, QR recognition,
    colour picker, scrolling capture.
 
 Batch 2 (merged):
@@ -119,7 +114,6 @@ the Mac.
 
 ## Not yet verified on a Mac
 
-- Agent approvals in the notch.
 - R2 uploads against a real bucket.
 - DDC on a real monitor.
 - Scrolling capture.
@@ -132,7 +126,7 @@ The window switcher defaults to Option-Tab because Command-Tab needs an event ta
 
 ## Now space
 
-Now is rebuilt to the NowToday, NowPlaying, NowAlert, NowAdd, NowFree and NowMin boards. The Plan space and
+Now is rebuilt to the NowToday, NowPlaying, NowAdd, NowFree and NowMin boards. The Plan space and
 the Reminders feature (Tasks, due alerts, time blocking, the Reminders permission) are removed; the
 owner's Apple Reminders data is untouched. Calendar lives in Now, and Weather is new: Core Location
 once (reduced accuracy), Apple's geocoder for the place name, and Apple's WeatherKit for the forecast
@@ -153,7 +147,7 @@ Settings page. Settings gets one page, Shortcuts & Windows, for Windows, Window 
 Input Sources. The bars in the closed notch while music plays move to a made-up pattern and capture no audio.
 Wings: Now, Shelf, Clipboard; Tools, Agents, Mac.
 
-Batch 3 of round 3 rebuilds Tools, Agents and Mac to the `Tools3`, `Agents3` and `Mac3` boards, and the
+Batch 3 of round 3 rebuilds Tools and Mac to the `Tools3` and `Mac3` boards, and the Agents space for usage; the
 sub-tabs are gone: Mac's old tabs are screens that slide over its page. Recording and the video editor are batch 4 (below). Cost and tokens use one path: the log scanners and `ModelPricingStore`
 the app already had, read back as far as the logs go ("All"), with prices fetched once a day from the same
 three public lists. Cline is a provider: tokens and cost from `~/.cline/data/sessions`, read as a stream so no

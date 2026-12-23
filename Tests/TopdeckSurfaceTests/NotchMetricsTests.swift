@@ -28,7 +28,7 @@ private let volume = Activity(
 private let meeting = Activity(
     feature: .calendar, symbol: "video.fill", title: "Standup", duration: .zero,
     countdown: Date(timeIntervalSince1970: 1_790_000_000))
-private let waiting = Activity(feature: .agents, symbol: "hand.raised.fill", title: "2 waiting", duration: .zero)
+private let timer = Activity(feature: .timer, symbol: "timer", title: "Focus", duration: .zero)
 
 struct NotchMetricsTests {
     static let displays = [macBookPro14, macBookPro16, external, externalWithNotch]
@@ -48,7 +48,7 @@ struct NotchMetricsTests {
     /// The Closed board: every live activity is one row at the camera's height, never under it.
     @Test(arguments: displays)
     func everyLiveActivityIsOneRowAtTheCamerasHeight(metrics: NotchMetrics) {
-        for activity in [song, volume, meeting, waiting] {
+        for activity in [song, volume, meeting] {
             #expect(metrics.size(for: .transient(activity)).height == metrics.housing.height, "\(activity.title)")
         }
     }
@@ -82,16 +82,14 @@ struct NotchMetricsTests {
     func anOngoingActivityRestsInWingsAroundTheCamera(metrics: NotchMetrics) {
         var state = NotchState()
         _ = state.handle(.show)
-        _ = state.handle(.setOngoing(waiting))
+        _ = state.handle(.setOngoing(timer))
         let resting = metrics.size(for: state)
         let housing = metrics.housing
         #expect(resting.height == housing.height, "in the menu bar, never over windows")
         if metrics.notch != nil {
-            let content = ClosedContent(waiting)
+            let content = ClosedContent(timer)
             let wings = metrics.closedWings(for: content)
             #expect(resting.width == housing.width + wings.leading + wings.trailing)
-            // The shape moves right by half of how much farther its right wing reaches, so the camera
-            // housing stays where it is.
             let offset = metrics.offset(for: state)
             #expect(offset == (wings.trailing - wings.leading) / 2)
             let frame = metrics.hoverFrame(for: resting, in: metrics.panelFrame).offsetBy(dx: offset, dy: 0)
@@ -100,15 +98,13 @@ struct NotchMetricsTests {
         } else {
             #expect(metrics.offset(for: state) == 0, "inside the pill, centered")
         }
-        // Hovered, it grows a little instead of shrinking to the plain hover shape, so the pointer on
-        // the wing stays on the notch while it waits to open.
         var hovered = state
         _ = hovered.handle(.pointerEntered)
         let grown = metrics.size(for: hovered)
         #expect(grown.width == resting.width + NotchMetrics.hoverGrowth.width && grown.height > resting.height)
         #expect(metrics.offset(for: hovered) == metrics.offset(for: state))
         _ = state.handle(.clicked)
-        #expect(metrics.size(for: state) == metrics.size(for: .expanded(space: .agents)), "open, it's the deck")
+        #expect(metrics.size(for: state) == metrics.size(for: .expanded(space: .tools)), "open, it's the deck")
         #expect(metrics.offset(for: state) == 0, "and centered again")
     }
 

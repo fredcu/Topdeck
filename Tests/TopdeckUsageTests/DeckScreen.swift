@@ -24,9 +24,7 @@ enum DeckScreen {
         func wing(_ spaces: [SpaceID]) -> some View {
             HStack(spacing: 4) {
                 ForEach(spaces) { item in
-                    DeckNavItem(
-                        item.title, accent: item.accent, selected: item == space, badge: item == .agents ? 1 : 0
-                    ) {}
+                    DeckNavItem(item.title, accent: item.accent, selected: item == space) {}
                 }
             }
         }

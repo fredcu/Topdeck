@@ -325,7 +325,7 @@ struct MacSnapshotTests {
             engine.send(.selectSpace(.mac))
             if let detail { engine.send(.openDetail(detail)) }
             let content = NotchContent(
-                feature: { _ in AnyView(EmptyView()) }, now: { AnyView(EmptyView()) }, badge: { $0 == .agents ? 1 : 0 },
+                feature: { _ in AnyView(EmptyView()) }, now: { AnyView(EmptyView()) },
                 dropFiles: { _ in false }, openSettings: {}, screen: { _, _ in AnyView(screen) },
                 hasRow: { $0.hasSecondRow(shelfFilled: false, clipboardHistory: false) })
             let deck = DeckView(
