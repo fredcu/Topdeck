@@ -51,7 +51,11 @@ struct UsageSnapshotTests {
         let runtimes = (snapshots.map { ($0.providerID, $0.displayName) } + offered).map {
             FakeRuntime(id: $0.0, name: $0.1, used: 0)
         }
-        return UsageFeature(defaults: defaults, cacheURL: cache, runtimes: { runtimes })
+        return UsageFeature(
+            defaults: defaults, cacheURL: cache,
+            historyURL: FileManager.default.temporaryDirectory.appending(
+                path: "usage-history-\(UUID().uuidString).json"),
+            runtimes: { runtimes })
     }
 
     @Test func theColumnShowsTheToolsThatAreOnAndTheirQuotas() async throws {
@@ -82,7 +86,11 @@ struct UsageSnapshotTests {
             runtime.signedIn = ["claude", "codex", "copilot"].contains(id)
             return runtime
         }
-        let usage = UsageFeature(defaults: defaults, cacheURL: cache, runtimes: { runtimes })
+        let usage = UsageFeature(
+            defaults: defaults, cacheURL: cache,
+            historyURL: FileManager.default.temporaryDirectory.appending(
+                path: "usage-history-\(UUID().uuidString).json"),
+            runtimes: { runtimes })
         await usage.detect()
         try render(usage, name: "usage-onboarding")
         #expect(usage.detected == ["claude", "codex", "copilot"])

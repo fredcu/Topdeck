@@ -44,11 +44,14 @@ final class FakeRuntime: ProviderRuntime {
 struct UsageFeatureTests {
     private let defaults = UserDefaults(suiteName: "UsageFeatureTests.\(UUID().uuidString)")!
     private let cache = FileManager.default.temporaryDirectory.appending(path: "usage-\(UUID().uuidString).json")
+    private let history = FileManager.default.temporaryDirectory.appending(
+        path: "usage-history-\(UUID().uuidString).json")
     private let claude = FakeRuntime(id: "claude", name: "Claude", used: 42)
     private let codex = FakeRuntime(id: "codex", name: "Codex", used: 10)
 
     private func makeUsage() -> UsageFeature {
-        UsageFeature(defaults: defaults, cacheURL: cache, runtimes: { [claude, codex] in [claude, codex] })
+        UsageFeature(
+            defaults: defaults, cacheURL: cache, historyURL: history, runtimes: { [claude, codex] in [claude, codex] })
     }
 
     @Test func nothingIsAskedUntilAProviderIsTurnedOn() async {
@@ -139,7 +142,8 @@ struct UsageFeatureTests {
 
     @Test func eachProviderLinksToItsUsagePageNotItsStatusPage() {
         let usage = UsageFeature(
-            defaults: defaults, cacheURL: cache, runtimes: { [defaults] in ProviderCatalog.make(defaults: defaults) })
+            defaults: defaults, cacheURL: cache, historyURL: history,
+            runtimes: { [defaults] in ProviderCatalog.make(defaults: defaults) })
         let pages = Dictionary(uniqueKeysWithValues: usage.providers.map { ($0.id, $0.dashboard?.absoluteString) })
         #expect(pages["claude"] == "https://claude.ai/settings/usage")
         #expect(pages["codex"] == "https://chatgpt.com/codex/settings/usage")

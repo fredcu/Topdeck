@@ -152,7 +152,15 @@ For each provider you turn on, Topdeck:
   each generation's model name, token counts and time, so a cancelled scan can
   resume. The cache holds no conversation text. Turning Antigravity off deletes it.
 - Reads as far back as the logs go, for the Agents space's Today, 7 Days,
-  30 Days and All. For Cline it reads `~/.cline/data/sessions`: only each
+  30 Days and All. After each refresh it saves each provider's finished days
+  (before today) with their tokens and cost in
+  `~/Library/Application Support/Topdeck/usage-history.json`, so All, 7 Days,
+  30 Days and the daily bars keep counting a day after a tool deletes its logs;
+  the saved days are merged with the fresh scan and a day is counted once. The
+  file is versioned JSON and is written atomically; if it can't be read it is
+  moved aside, never destroyed, and usage carries on. Turning a provider off
+  deletes its saved days, including while a refresh is still running. For Cline
+  it reads `~/.cline/data/sessions`: only each
   answer's id, time, model and token counts, line by line, never the
   conversation. If Cline's CLI is signed in, it also reads the access token in
   `~/.cline/data/settings/providers.json` (never refreshing or writing it) and
@@ -161,8 +169,8 @@ For each provider you turn on, Topdeck:
 Refreshes happen when you open the tab, every five minutes while it stays open,
 and in the background only if you choose an interval in Settings (off by
 default). Results are cached in `~/Library/Application Support/Topdeck/` so
-the tab paints at once. Turning a provider off deletes its cached results. The
-Mac App Store edition doesn't include the AI Usage tab.
+the tab paints at once. Turning a provider off deletes its cached results and
+its saved days. The Mac App Store edition doesn't include the AI Usage tab.
 
 ## Agent status
 

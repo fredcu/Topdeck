@@ -2,6 +2,7 @@
 
 ## [0.1.0]
 
+- Agents keeps counting a tool's finished days after the tool deletes its logs: each finished day's tokens and cost are saved in `~/Library/Application Support/Topdeck/usage-history.json`, merged with the fresh scan so a day counts once, and turning a provider off deletes its saved days.
 - A click on Mac's Battery card opens a Power screen: a diagram of how the adapter's power is split between the Mac and the battery, or what the battery gives on its own, and the battery's power over the last minute.
 - Mac's Battery card shows the battery's power as it charges ("+26 W") or drains ("−12 W"), and turns it amber when the adapter gives less than the Mac uses. A sensor that fails once is asked again, so the readings come back after the Mac wakes.
 - Now's settings list the Mac's calendars by account, and you choose which ones Topdeck shows (holidays, birthdays and subscribed calendars can be left out); all show to begin with, and one added later shows too.

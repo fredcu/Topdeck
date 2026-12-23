@@ -90,6 +90,9 @@ enum AgentsSample {
         let runtimes = (snapshots.map { ($0.providerID, $0.displayName) } + offered).map {
             FakeRuntime(id: $0.0, name: $0.1, used: 0)
         }
-        return UsageFeature(defaults: defaults, cacheURL: cache, runtimes: { runtimes })
+        return UsageFeature(
+            defaults: defaults, cacheURL: cache,
+            historyURL: cache.deletingLastPathComponent().appending(path: "usage-history-\(UUID().uuidString).json"),
+            runtimes: { runtimes })
     }
 }

@@ -59,6 +59,7 @@ final class AntigravityScanCachePrivacyTests: XCTestCase {
         return UsageFeature(
             defaults: UserDefaults(suiteName: UUID().uuidString)!,
             cacheURL: directory.appendingPathComponent("usage.json"),
+            historyURL: directory.appendingPathComponent("usage-history.json"),
             runtimes: { [provider] }
         )
     }

@@ -66,6 +66,13 @@ public final class UsageFeature: NotchFeature {
 
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let cacheURL: URL
+    /// The saved finished days' file: `~/Library/Application Support/Topdeck/usage-history.json`.
+    @ObservationIgnored private let historyURL: URL
+    /// `history` as last read from the file or written to it; written through on every change.
+    @ObservationIgnored private var history: UsageHistoryStore.History
+    /// False while an unreadable history file could not be set aside: it is then left untouched,
+    /// never overwritten with less.
+    @ObservationIgnored private var historyWritable = true
     @ObservationIgnored private let makeRuntimes: @MainActor () -> [ProviderRuntime]
     @ObservationIgnored private var runtimes: [ProviderRuntime]?
     /// The scanner a refresh is using. Kept after `runtimes` is dropped so turning Antigravity off
@@ -86,17 +93,35 @@ public final class UsageFeature: NotchFeature {
     public convenience init(defaults: UserDefaults = .standard) {
         self.init(
             defaults: defaults, cacheURL: AppSupport.file("usage-cache.json"),
+            historyURL: UsageHistoryStore.defaultURL,
             runtimes: { ProviderCatalog.make(defaults: defaults) })
     }
 
     init(
-        defaults: UserDefaults, cacheURL: URL, runtimes: @escaping @MainActor () -> [ProviderRuntime],
+        defaults: UserDefaults, cacheURL: URL, historyURL: URL,
+        runtimes: @escaping @MainActor () -> [ProviderRuntime],
         now: @escaping @Sendable () -> Date = Date.init
     ) {
         self.defaults = defaults
         self.cacheURL = cacheURL
+        self.historyURL = historyURL
         self.makeRuntimes = runtimes
         self.now = now
+        let saved: UsageHistoryStore.History
+        switch UsageHistoryStore.read(historyURL) {
+        case .missing:
+            saved = UsageHistoryStore.History()
+        case .saved(let history):
+            saved = history
+        case .unreadable:
+            // Every byte of the unreadable file is kept: it is moved aside, and if it cannot be, no
+            // history is written over it. Usage itself carries on from the fresh scans.
+            let writable = UsageHistoryStore.setAsideUnreadable(historyURL)
+            historyWritable = writable
+            saved = UsageHistoryStore.History()
+            Log.features.error("Usage history was unreadable; set aside: \(writable, privacy: .public)")
+        }
+        history = saved
         let enabled = Set(defaults.stringArray(forKey: Key.enabled) ?? [])
         self.enabled = enabled
         backgroundRefresh = BackgroundRefresh(rawValue: defaults.integer(forKey: Key.background)) ?? .off
@@ -104,7 +129,10 @@ public final class UsageFeature: NotchFeature {
         let cached = (try? Data(contentsOf: cacheURL)).flatMap {
             try? JSONDecoder().decode([String: ProviderSnapshot].self, from: $0)
         }
-        snapshots = (cached ?? [:]).filter { enabled.contains($0.key) }
+        let today = DailyUsageAccumulator.dayKey(from: now())
+        snapshots = (cached ?? [:]).filter { enabled.contains($0.key) }.mapValues { snapshot in
+            Self.restoring(snapshot, saved: saved.providers[snapshot.providerID] ?? [:], today: today)
+        }
     }
 
     /// Every provider, in OpenUsage's order.
@@ -220,6 +248,11 @@ public final class UsageFeature: NotchFeature {
             errorCategories[providerID] = nil
             retryAfter[providerID] = nil
             saveCache()
+            // Its finished days go too; a refresh still running checks `enabled` before it saves,
+            // so it never writes them back.
+            if history.providers.removeValue(forKey: providerID) != nil {
+                writeHistory()
+            }
             if providerID == "antigravity" {
                 if let scanner = antigravityScanner() {
                     Task { await scanner.forgetCache() }
@@ -268,7 +301,7 @@ public final class UsageFeature: NotchFeature {
         }
         if let message = snapshot.errorMessage { return fail(providerID, message, category: snapshot.errorCategory) }
         let previous = snapshots[providerID]
-        snapshots[providerID] = snapshot
+        snapshots[providerID] = recording(snapshot)
         errors[providerID] = nil
         errorCategories[providerID] = nil
         retryAfter[providerID] = nil
@@ -339,6 +372,49 @@ public final class UsageFeature: NotchFeature {
             liveAntigravityScanner = scanner
         }
         return made
+    }
+
+    /// Saves a good refresh's finished days to the history file, then merges the saved days into the
+    /// snapshot the Agents space draws from, so All, 7 Days, 30 Days, the daily bars and Per day all
+    /// count the same days once. Only called for a provider that is still on: a refresh that returns
+    /// after the provider was turned off stops at the check above and never writes them back.
+    private func recording(_ snapshot: ProviderSnapshot) -> ProviderSnapshot {
+        let today = DailyUsageAccumulator.dayKey(from: now())
+        let fresh = snapshot.usageHistory?.series.daily ?? []
+        if UsageHistoryStore.saveCompletedDays(
+            provider: snapshot.providerID, fresh: fresh, today: today, into: &history)
+        {
+            writeHistory()
+        }
+        return Self.restoring(snapshot, saved: history.providers[snapshot.providerID] ?? [:], today: today)
+    }
+
+    /// A snapshot whose daily series is its own days merged with the saved finished days: Forge's
+    /// rule decides a day both carry, and today stays the snapshot's own. Days the snapshot gained
+    /// only from the saved history are kept when a relaunch restores the results cache.
+    private static func restoring(
+        _ snapshot: ProviderSnapshot, saved: [String: UsageHistoryStore.Day], today: String
+    ) -> ProviderSnapshot {
+        let days = UsageHistoryStore.merged(
+            fresh: snapshot.usageHistory?.series.daily ?? [], saved: saved, today: today)
+        guard !days.isEmpty else { return snapshot }
+        var snapshot = snapshot
+        if var history = snapshot.usageHistory {
+            history.series = DailyUsageSeries(daily: days)
+            snapshot.usageHistory = history
+        } else {
+            snapshot.usageHistory = ProviderUsageHistory(series: DailyUsageSeries(daily: days))
+        }
+        return snapshot
+    }
+
+    private func writeHistory() {
+        guard historyWritable else { return }
+        do {
+            try UsageHistoryStore.write(history, to: historyURL)
+        } catch {
+            Log.features.error("Couldn't save usage history: \(error.localizedDescription, privacy: .public)")
+        }
     }
 
     /// The scanner for the provider that is on screen, or the one a refresh still holds after
