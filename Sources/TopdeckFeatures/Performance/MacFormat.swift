@@ -82,7 +82,7 @@ enum MacFormat {
         if let cpu = breakdown.cpu { parts.append(("CPU", cpu, 1)) }
         if let gpu = breakdown.gpu { parts.append(("GPU", gpu, 0.8)) }
         if let memory = breakdown.memory { parts.append(("Memory", memory, 0.65)) }
-        if let neuralEngine = breakdown.neuralEngine { parts.append(("Neural Engine", neuralEngine, 0.5)) }
+        if let neuralEngine = breakdown.neuralEngine { parts.append(("ANE", neuralEngine, 0.5)) }
         parts.append(("Other", breakdown.other, 0.3))
         return parts
     }

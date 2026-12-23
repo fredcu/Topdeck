@@ -1,14 +1,25 @@
 // SPDX-License-Identifier: MIT
 import Foundation
 
-/// Takes one reading of the Mac. `PerformanceFeature` calls it from its queue, one reading at a time.
-protocol SnapshotSource: AnyObject, Sendable {
-    func read() -> PerformanceFeature.Snapshot
+enum SamplingProbe: CaseIterable, Hashable, Sendable {
+    case quick, diskSpace, networkInterface, temperatures
 }
 
-/// The real readings, with what a rate needs from the one before. One lives per visit to the tab, so
-/// the next visit starts without it. Everything here, the temperature client included, is touched
-/// only from the feature's queue.
+enum ProbeReading: Sendable {
+    case quick(PerformanceFeature.Snapshot, ratesReady: Bool)
+    case diskSpace(free: Int64, total: Int64)
+    case networkInterface(String?)
+    case temperatures(Temperatures?)
+}
+
+/// Each probe has its own serial queue, so a slow reading never holds up another one.
+protocol SnapshotSource: AnyObject, Sendable {
+    func read(_ probe: SamplingProbe) -> ProbeReading?
+    func reset()
+}
+
+/// The quick readings, and the disk, network-name and temperature probes that can take longer. Each probe is
+/// touched only from its own queue; `reset()` runs on the quick queue between visits.
 final class Sampler: SnapshotSource, @unchecked Sendable {
     private struct Previous {
         var at: Date
@@ -18,30 +29,60 @@ final class Sampler: SnapshotSource, @unchecked Sendable {
         var processes: [ProcessSample]
     }
 
-    /// Set up by the first reading, so none of it happens on the main actor.
+    /// Set up by the first quick reading, so none of it happens on the main actor.
     private var layout = CoreLayout(efficiency: 0, performance: 0)
-    private var sensors: TemperatureSensors?
     private var smc: SMCReader?
+    private var ioReport: IOReportPowerReader?
     private var isSetUp = false
     private var snapshot = PerformanceFeature.Snapshot()
-    /// The previous reading of each counter, and when.
     private var last: Previous?
-    private var spaceAge = 0
     private var power = PowerTracker()
     private var parts = BreakdownTracker()
-    private var ioReport: IOReportPowerReader?
 
-    func read() -> PerformanceFeature.Snapshot {
+    /// Only the temperature queue touches these.
+    private var temperatureSensors: TemperatureSensors?
+    private var temperatureSMC: SMCReader?
+    private var isTemperatureSetUp = false
+
+    /// Only their own queues touch these; a failed disk-space read is tried again after the same 15-second interval.
+    private var diskSpaceReadAt: Date?
+    private var networkInterfaceReadAt: Date?
+
+    func read(_ probe: SamplingProbe) -> ProbeReading? {
+        switch probe {
+        case .quick: return quick()
+        case .diskSpace: return diskSpace()
+        case .networkInterface: return networkInterface()
+        case .temperatures: return temperatures()
+        }
+    }
+
+    func reset() {
+        last = nil
+        power = PowerTracker()
+        parts = BreakdownTracker()
+        snapshot.efficiencyCores = []
+        snapshot.performanceCores = []
+        snapshot.diskRead = nil
+        snapshot.diskWritten = nil
+        snapshot.network = nil
+        snapshot.topCPU = []
+        snapshot.topMemory = []
+        snapshot.power = nil
+        snapshot.breakdown = nil
+    }
+
+    private func quick() -> ProbeReading {
         if !isSetUp {
             isSetUp = true
             layout = Probes.coreLayout()
-            sensors = TemperatureSensors()
             smc = SMCReader()
             ioReport = IOReportPowerReader()
             snapshot.chipName = Probes.chipName()
         }
         smc?.startRound()
         let now = Date.now
+        let hadPrevious = last != nil
         let current = Previous(
             at: now, cores: Probes.coreTicks(), disk: Probes.diskTotals(), traffic: InterfaceCounters.read(),
             processes: Probes.processes())
@@ -65,23 +106,8 @@ final class Sampler: SnapshotSource, @unchecked Sendable {
         next.gpu = Probes.gpuUsage()
         next.memory = Probes.memory()
         next.pressure = Probes.memoryPressure()
-        // Free space costs about 5 ms to work out as Finder does, and moves slowly.
-        if spaceAge % 15 == 0, let space = Probes.diskSpace() {
-            (next.diskFree, next.diskTotal) = (space.free, space.total)
-        }
-        // Which connection is in use changes rarely.
-        if spaceAge % 15 == 0 { next.networkInterface = Probes.primaryInterface() }
-        spaceAge += 1
         next.loadAverage = Probes.loadAverage()
         next.thermal = ThermalLevel(ProcessInfo.processInfo.thermalState)
-        if sensors != nil || smc != nil {
-            var temperatures = Temperatures(from: sensors?.read() ?? [])
-            // The battery's SMC key is read only when the sensors gave no battery.
-            temperatures.apply(
-                smcGPU: smc?.gpuTemperature(), smcBattery: temperatures.battery == nil ? smc?.batteryTemperature() : nil
-            )
-            next.temperatures = temperatures.isEmpty ? nil : temperatures
-        }
         next.battery = Probes.battery()
         next.pack = next.battery == nil ? nil : smc?.batteryPack()
         next.power = next.battery.flatMap { battery in
@@ -98,7 +124,38 @@ final class Sampler: SnapshotSource, @unchecked Sendable {
         }
         last = current
         snapshot = next
-        return next
+        return .quick(next, ratesReady: hadPrevious)
+    }
+
+    private func diskSpace() -> ProbeReading? {
+        let now = Date.now
+        if let diskSpaceReadAt, now.timeIntervalSince(diskSpaceReadAt) < 15 { return nil }
+        let space = Probes.diskSpace()
+        diskSpaceReadAt = .now
+        guard let space else { return nil }
+        return .diskSpace(free: space.free, total: space.total)
+    }
+
+    private func networkInterface() -> ProbeReading? {
+        let now = Date.now
+        if let networkInterfaceReadAt, now.timeIntervalSince(networkInterfaceReadAt) < 15 { return nil }
+        let name = Probes.primaryInterface()
+        networkInterfaceReadAt = .now
+        return .networkInterface(name)
+    }
+
+    private func temperatures() -> ProbeReading {
+        if !isTemperatureSetUp {
+            isTemperatureSetUp = true
+            temperatureSensors = TemperatureSensors()
+            temperatureSMC = SMCReader()
+        }
+        temperatureSMC?.startRound()
+        var temperatures = Temperatures(from: temperatureSensors?.read() ?? [])
+        temperatures.apply(
+            smcGPU: temperatureSMC?.gpuTemperature(),
+            smcBattery: temperatures.battery == nil ? temperatureSMC?.batteryTemperature() : nil)
+        return .temperatures(temperatures.isEmpty ? nil : temperatures)
     }
 
     /// The devices the Mac powers over USB-C: the SMC's live rails where they answer, else the battery's registry

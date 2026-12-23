@@ -166,9 +166,11 @@ SMC (the `AppleSMC` user client, through IOKit's `IOConnectCallStructMethod`). I
 needs no root, and fails soft: if the service cannot be opened the page falls back to the IOHID sensors alone. The GPU's
 temperature comes from the SMC, from a flat list of its keys across Apple silicon generations (key names as listed by
 the Stats project, MIT; no code copied); the others come from IOHID, with the SMC only as a fallback where IOHID gives
-none (the battery; the CPU has no reliable cross-generation key list, so none). The System row on the Mac page shows a
-summary (what failed, what has updates, else the busiest process), and the System screen opens on the process table
-(Processes, Services, Homebrew); it exists whenever Performance or System Admin is on.
+none (the battery; the CPU has no reliable cross-generation key list, so none). Quick performance readings publish
+independently of disk space, the network name and temperatures. The last values stay visible for up to 30 seconds
+between visits, and rates restart from a fresh baseline with the second quick reading 0.3 seconds after opening. The
+System row on the Mac page shows a summary (what failed, what has updates, else the busiest process), and the System
+screen opens on the process table (Processes, Services, Homebrew); it exists whenever Performance or System Admin is on.
 
 ## Power
 
@@ -192,7 +194,7 @@ figure is ignored and the last valid split stays visible. Display backlight is n
 and `PBLR` reads about 0.01 W. No per-app watts.
 
 On this Mac, CPU measured 0.3–0.7 W in a quiet window, 13.5 W with `yes` x4, then 8.4 W with other work running.
-GPU moved 0 → 4.43 → 0 W and ANE 0 → 1.12 → 0 W under a GPU load. DRAM moved 0.89 → 1.78 → 0.63 W. The parts
+GPU moved 0 → 4.43 → 0 W under a GPU load and ANE 0 → 1.12 → 0 W under an OCR load. DRAM moved 0.89 → 1.78 → 0.63 W. The parts
 stayed below the Mac figure except for two one-second samples while load changed; those samples are discarded.
 
 What goes out to the devices on the USB-C ports is taken off as well: the Mac's own use is what comes in, less the

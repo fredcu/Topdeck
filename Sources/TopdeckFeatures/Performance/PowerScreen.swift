@@ -49,23 +49,21 @@ public struct PowerScreen: View {
             MetricBar(
                 parts: parts.map { (fraction: $0.watts / max(mac, 0.1), strength: $0.strength) },
                 tint: Deck.Tint.yellow)
-            HStack(spacing: 6) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
                 ForEach(parts, id: \.name) { part in
                     VStack(alignment: .leading, spacing: compact ? 1 : 3) {
-                        HStack(spacing: 5) {
-                            Circle().fill(Deck.Tint.yellow.opacity(part.strength)).frame(width: 7, height: 7)
-                            Text(part.name).font(.system(size: 11.5)).foregroundStyle(Deck.tertiary)
+                        HStack(spacing: 3) {
+                            Circle().fill(Deck.Tint.yellow.opacity(part.strength)).frame(width: 5, height: 5)
+                            Text(part.name == "Memory" ? "Mem" : part.name)
+                                .font(.system(size: 11.5)).foregroundStyle(Deck.tertiary).lineLimit(1)
                         }
-                        HStack(alignment: .firstTextBaseline, spacing: 2) {
-                            Text(MacFormat.tenths(part.watts))
-                                .font(.system(size: compact ? 15 : 17, weight: .semibold, design: .rounded))
-                            Text("W").font(.system(size: 12, weight: .semibold)).foregroundStyle(Deck.secondary)
-                        }
+                        Text("\(MacFormat.tenths(part.watts)) W")
+                            .font(.system(size: compact ? 11 : 13, weight: .semibold, design: .rounded))
+                            .lineLimit(1)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
-            .minimumScaleFactor(0.7)
             .padding(.top, compact ? 6 : 10)
             Spacer(minLength: 0)
         }
@@ -75,7 +73,10 @@ public struct PowerScreen: View {
         .modifier(PowerCard())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Mac")
-        .accessibilityValue(parts.map { "\($0.name) \(MacFormat.tenths($0.watts)) watts" }.joined(separator: ", "))
+        .accessibilityValue(
+            parts.map { part in
+                "\(part.name == "ANE" ? "Neural Engine" : part.name) \(MacFormat.tenths(part.watts)) watts"
+            }.joined(separator: ", "))
     }
 
     private func curve(_ snapshot: PerformanceFeature.Snapshot) -> some View {

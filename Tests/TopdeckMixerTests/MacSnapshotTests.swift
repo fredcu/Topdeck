@@ -23,7 +23,8 @@ struct MacSnapshotTests {
     /// to begin with; nil is a Mac that doesn't say.
     private func sample(
         battery: Bool = true, hot: Bool = false, sensors: Bool = true, gpuSensor: Bool = true,
-        power: PowerFlow? = PowerFlow(isPluggedIn: false, adapter: 0, battery: -12.3), parts: Bool = false
+        power: PowerFlow? = PowerFlow(isPluggedIn: false, adapter: 0, battery: -12.3), parts: Bool = false,
+        neuralEngine: Bool = false
     ) -> PerformanceFeature {
         func reading(_ step: Int) -> PerformanceFeature.Snapshot {
             var snapshot = PerformanceFeature.Snapshot()
@@ -74,7 +75,8 @@ struct MacSnapshotTests {
                     snapshot.breakdown = PowerBreakdown(
                         mac: mac,
                         parts: .init(
-                            cpu: mac * 0.35, gpu: mac * 0.17, memory: mac * 0.12, neuralEngine: nil))
+                            cpu: mac * 0.35, gpu: mac * 0.17, memory: mac * 0.12,
+                            neuralEngine: neuralEngine ? mac * 0.03 : nil))
                 }
                 snapshot.pack = BatteryPack(millivolts: 12_900, milliamps: (power?.battery ?? 0) / 12.9 * 1000)
             }
@@ -203,12 +205,16 @@ struct MacSnapshotTests {
     }
 
     @Test func thePowerScreenTellsTheMacsPartsApartWhenTheyAreKnown() throws {
-        let performance = sample(power: PowerFlow(isPluggedIn: true, adapter: 61.4, battery: 26.2), parts: true)
-        #expect(performance.snapshot.breakdown?.cpu == 12.3)
-        let screen = MacScreen(
-            performance: performance, mixer: mixer(), monitors: nil, admin: nil, enabled: Set(FeatureID.allCases),
-            detail: { _ in AnyView(PowerScreen(performance: performance)) })
-        try render(screen, name: "Power-parts", detail: .performance)
+        for (name, neuralEngine) in [("four", false), ("five", true)] {
+            let performance = sample(
+                power: PowerFlow(isPluggedIn: true, adapter: 61.4, battery: 26.2), parts: true,
+                neuralEngine: neuralEngine)
+            #expect(performance.snapshot.breakdown?.cpu == 12.3)
+            let screen = MacScreen(
+                performance: performance, mixer: mixer(), monitors: nil, admin: nil, enabled: Set(FeatureID.allCases),
+                detail: { _ in AnyView(PowerScreen(performance: performance)) })
+            try render(screen, name: "Power-parts-\(name)", detail: .performance)
+        }
     }
 
     @Test func theSystemRowPutsWhatNeedsALookBeforeTheBusiestProcess() {

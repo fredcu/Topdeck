@@ -94,81 +94,124 @@ struct PerformanceTests {
         #expect(Temperatures(from: []).isEmpty)
     }
 
-    @Test func onlyAVisibleTabSamples() {
-        let feature = PerformanceFeature()
-        feature.phase = .background
-        #expect(!feature.isSampling)
+    @Test func theLastSnapshotIsKeptForAQuickReturnThenExpires() async {
+        let source = SequenceSource([.init(snapshot: sample(gpu: 55), ratesReady: true)])
+        let feature = PerformanceFeature(source: { source }, interval: 3600, firstRateDelay: 3600)
         feature.phase = .foreground
-        #expect(feature.isSampling)
-        #expect(feature.snapshot.cpu == nil, "needs a second reading for a load")
+        await feature.waitUntil { feature.snapshot.gpu == 55 }
         feature.phase = .background
-        #expect(!feature.isSampling)
-        #expect(feature.snapshot == PerformanceFeature.Snapshot(), "nothing kept for a long gap")
+        await feature.settle()
+        #expect(!feature.isSampling && feature.snapshot.gpu == 55)
+        #expect(source.started == 1, "nothing is read after leaving")
+        feature.expireCachedValues(at: .now.addingTimeInterval(PerformanceFeature.retainedValueLifetime + 1))
+        #expect(feature.snapshot.gpu == nil, "values older than the retention limit are not current")
     }
 
-    @Test func aReadingThatEndsWhileTheTabIsOnScreenIsShown() async {
-        let source = HeldReading(cpu: 40)
-        let feature = PerformanceFeature(source: { source }, interval: 3600)
+    @Test func aSlowProbeDoesNotDelayQuickOrOtherSlowProbes() async {
+        let source = SplitHeldSource()
+        let feature = PerformanceFeature(source: { source }, interval: 3600, firstRateDelay: 3600)
         feature.phase = .foreground
-        source.waitUntilReading()
-        #expect(feature.snapshot.cpu == nil, "nothing until the reading is done")
-        source.release()
-        await feature.settle()
-        #expect(feature.snapshot.cpu == 40)
+        source.waitForTemperatures()
+        await feature.waitUntil {
+            feature.snapshot.gpu == 44 && feature.snapshot.diskFree == 123
+                && feature.snapshot.networkInterface == "Wi-Fi"
+        }
+        #expect(feature.snapshot.temperatures == nil, "the held temperature read has not returned")
         feature.phase = .background
+        source.releaseTemperatures()
+        await feature.settle()
+        #expect(feature.snapshot.temperatures == nil, "nothing from a prior visit is published")
     }
 
-    @Test func aReadingThatEndsAfterTheTabLeftIsNotShown() async {
-        let source = HeldReading(cpu: 40)
-        let feature = PerformanceFeature(source: { source }, interval: 3600)
+    @Test func quickReturnResumesAfterTheEarlierReadingWithoutOverlap() async {
+        let source = SequenceSource(
+            [
+                .init(snapshot: sample(gpu: 10), ratesReady: true), .init(snapshot: sample(gpu: 20), ratesReady: true),
+            ], blocked: [0])
+        let feature = PerformanceFeature(source: { source }, interval: 3600, firstRateDelay: 3600)
         feature.phase = .foreground
-        source.waitUntilReading()
+        source.waitForBlockedRead()
         feature.phase = .background
-        source.release()
-        await feature.settle()
-        #expect(feature.snapshot == PerformanceFeature.Snapshot())
-    }
-
-    @Test func readingsNeitherOverlapNorQueue() async {
-        let source = HeldReading(cpu: 10)
-        let feature = PerformanceFeature(source: { source }, interval: 3600)
         feature.phase = .foreground
-        source.waitUntilReading()
-        for _ in 0..<5 { feature.sample() }
-        source.release()
+        #expect(source.started == 1, "a return does not overlap a reading already in flight")
+        source.releaseRead()
+        await feature.waitUntil { source.started == 2 && feature.snapshot.gpu == 20 }
         await feature.settle()
-        #expect(source.started == 1, "ticks during a reading are skipped, not saved for later")
-        feature.sample()
-        source.waitUntilReading()
-        source.release()
-        await feature.settle()
-        #expect(source.started == 2)
         #expect(!source.overlapped)
         feature.phase = .background
     }
 
-    @Test func comingBackNeverSeesTheLastVisitOrStartsASecondReading() async {
-        let sources = [HeldReading(cpu: 10), HeldReading(cpu: 20)]
-        var made = 0
-        let feature = PerformanceFeature(
-            source: {
-                defer { made += 1 }
-                return sources[made]
-            }, interval: 3600)
+    @Test func returningKeepsTheLastRateUntilANewVisitHasTwoReadings() async {
+        let source = SequenceSource(
+            [
+                .init(snapshot: sample(cpu: 30, gpu: 20), ratesReady: true),
+                .init(snapshot: sample(gpu: 22), ratesReady: false),
+                .init(snapshot: sample(cpu: 45, gpu: 25), ratesReady: true),
+            ], blocked: [1])
+        let feature = PerformanceFeature(source: { source }, interval: 3600, firstRateDelay: 3600)
         feature.phase = .foreground
-        sources[0].waitUntilReading()
+        await feature.waitUntil { feature.snapshot.cpu == 30 }
         feature.phase = .background
+        await feature.settle()
+        #expect(source.resetCount == 1, "the rate baseline is cleared between visits")
         feature.phase = .foreground
-        #expect(sources[1].started == 0, "the first reading is still going")
-        sources[0].release()
-        await feature.settle()
-        #expect(feature.snapshot == PerformanceFeature.Snapshot(), "the first visit's reading is thrown away")
+        #expect(feature.snapshot.cpu == 30, "the cached value is visible while the new baseline is read")
+        source.waitForBlockedRead()
+        source.releaseRead()
+        await feature.waitUntil { feature.snapshot.gpu == 22 }
+        #expect(feature.snapshot.cpu == 30, "the first new reading cannot form a rate across the gap")
+        #expect(feature.history.cpu.values.isEmpty, "the prior visit's rate is not added to new history")
         feature.sample()
-        sources[1].waitUntilReading()
-        sources[1].release()
+        await feature.waitUntil { feature.snapshot.cpu == 45 }
+        #expect(feature.history.cpu.values == [45])
+        feature.phase = .background
+    }
+
+    @Test func theSecondReadingUsesTheWarmupTick() async {
+        let source = SequenceSource([
+            .init(snapshot: sample(gpu: 10), ratesReady: false),
+            .init(snapshot: sample(cpu: 60, gpu: 11), ratesReady: true),
+        ])
+        let feature = PerformanceFeature(source: { source }, interval: 3600)
+        feature.phase = .foreground
+        await feature.waitUntil { source.started == 2 && feature.snapshot.cpu == 60 }
+        feature.phase = .background
+    }
+
+    @Test func aReadingThatEndsAfterTheTabLeftIsNotShownOrFollowedByAnother() async {
+        let source = SequenceSource([.init(snapshot: sample(cpu: 40), ratesReady: true)], blocked: [0])
+        let feature = PerformanceFeature(source: { source }, interval: 3600, firstRateDelay: 3600)
+        feature.phase = .foreground
+        source.waitForBlockedRead()
+        feature.phase = .background
+        source.releaseRead()
         await feature.settle()
-        #expect(feature.snapshot.cpu == 20)
-        #expect(!sources[0].overlapped && !sources[1].overlapped)
+        try? await Task.sleep(for: .milliseconds(50))
+        #expect(feature.snapshot == PerformanceFeature.Snapshot())
+        #expect(source.started == 1, "nothing starts after leaving")
+        let reads = source.totalReads
+        try? await Task.sleep(for: .milliseconds(50))
+        #expect(source.totalReads == reads, "no probe is read after leaving")
+    }
+
+    @Test func readingsNeitherOverlapNorQueueWithinAVisit() async {
+        let source = SequenceSource(
+            [
+                .init(snapshot: sample(cpu: 10), ratesReady: true), .init(snapshot: sample(cpu: 20), ratesReady: true),
+            ], blocked: [0, 1])
+        let feature = PerformanceFeature(source: { source }, interval: 3600, firstRateDelay: 3600)
+        feature.phase = .foreground
+        source.waitForBlockedRead()
+        for _ in 0..<5 { feature.sample() }
+        #expect(source.started == 1, "ticks in one visit skip a busy source")
+        source.releaseRead()
+        await feature.settle()
+        feature.sample()
+        source.waitForBlockedRead()
+        #expect(source.started == 2)
+        source.releaseRead()
+        await feature.settle()
+        #expect(!source.overlapped)
         feature.phase = .background
     }
 
@@ -181,49 +224,105 @@ struct PerformanceTests {
 }
 
 extension PerformanceFeature {
-    /// Waits until the reading on the queue has ended and its result has been handled.
+    func waitUntil(_ condition: @MainActor () -> Bool) async {
+        for _ in 0..<200 {
+            if condition() { return }
+            try? await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(condition(), "condition did not become true")
+    }
+
     fileprivate func settle() async {
-        queue.sync {}
+        for queue in queues.values { queue.sync {} }
         await withCheckedContinuation { continuation in DispatchQueue.main.async { continuation.resume() } }
     }
 }
 
-/// A reading that stays on the queue until the test lets it go, and notices if two run at once.
-private final class HeldReading: SnapshotSource, @unchecked Sendable {
-    private let cpu: Double
+private func sample(cpu: Double? = nil, gpu: Double? = nil) -> PerformanceFeature.Snapshot {
+    var snapshot = PerformanceFeature.Snapshot()
+    if let cpu { snapshot.performanceCores = [cpu] }
+    snapshot.gpu = gpu
+    return snapshot
+}
+
+private struct QuickReading {
+    var snapshot: PerformanceFeature.Snapshot
+    var ratesReady: Bool
+}
+
+/// A fake source that can hold selected quick reads until the test lets them go.
+private final class SequenceSource: SnapshotSource, @unchecked Sendable {
+    private let readings: [QuickReading]
+    private let blocked: Set<Int>
     private let lock = NSLock()
     private let entered = DispatchSemaphore(value: 0)
     private let gate = DispatchSemaphore(value: 0)
     private var running = 0
     private var count = 0
+    private var reads = 0
     private var both = false
+    private var resets = 0
 
-    init(cpu: Double) { self.cpu = cpu }
-
-    var started: Int { lock.withLock { count } }
-    var overlapped: Bool { lock.withLock { both } }
-
-    func read() -> PerformanceFeature.Snapshot {
-        lock.withLock {
-            count += 1
-            running += 1
-            if running > 1 { both = true }
-        }
-        entered.signal()
-        gate.wait()
-        lock.withLock { running -= 1 }
-        var snapshot = PerformanceFeature.Snapshot()
-        snapshot.performanceCores = [cpu]
-        return snapshot
+    init(_ readings: [QuickReading], blocked: Set<Int> = []) {
+        self.readings = readings
+        self.blocked = blocked
     }
 
-    func waitUntilReading() { #expect(entered.wait(timeout: .now() + 5) == .success) }
-    func release() { gate.signal() }
+    var started: Int { lock.withLock { count } }
+    var totalReads: Int { lock.withLock { reads } }
+    var overlapped: Bool { lock.withLock { both } }
+    var resetCount: Int { lock.withLock { resets } }
+
+    func read(_ probe: SamplingProbe) -> ProbeReading? {
+        if probe != .quick {
+            lock.withLock { reads += 1 }
+            return nil
+        }
+        let (index, reading) = lock.withLock { () -> (Int, QuickReading) in
+            let index = count
+            count += 1
+            reads += 1
+            running += 1
+            if running > 1 { both = true }
+            return (index, readings[min(index, readings.count - 1)])
+        }
+        if blocked.contains(index) {
+            entered.signal()
+            gate.wait()
+        }
+        lock.withLock { running -= 1 }
+        return .quick(reading.snapshot, ratesReady: reading.ratesReady)
+    }
+
+    func reset() { lock.withLock { resets += 1 } }
+    func waitForBlockedRead() { #expect(entered.wait(timeout: .now() + 5) == .success) }
+    func releaseRead() { gate.signal() }
 }
 
-/// A reader that always sees the same Mac.
+private final class SplitHeldSource: SnapshotSource, @unchecked Sendable {
+    private let entered = DispatchSemaphore(value: 0)
+    private let gate = DispatchSemaphore(value: 0)
+
+    func read(_ probe: SamplingProbe) -> ProbeReading? {
+        switch probe {
+        case .quick: return .quick(sample(gpu: 44), ratesReady: false)
+        case .diskSpace: return .diskSpace(free: 123, total: 456)
+        case .networkInterface: return .networkInterface("Wi-Fi")
+        case .temperatures:
+            entered.signal()
+            gate.wait()
+            return .temperatures(nil)
+        }
+    }
+
+    func reset() {}
+    func waitForTemperatures() { #expect(entered.wait(timeout: .now() + 5) == .success) }
+    func releaseTemperatures() { gate.signal() }
+}
+
 private final class QuietMac: SnapshotSource, @unchecked Sendable {
-    func read() -> PerformanceFeature.Snapshot { PerformanceFeature.Snapshot() }
+    func read(_ probe: SamplingProbe) -> ProbeReading? { nil }
+    func reset() {}
 }
 
 struct MacPageTests {

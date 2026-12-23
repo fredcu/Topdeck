@@ -293,7 +293,7 @@ struct PowerBreakdownTests {
                 parts: .init(cpu: 18.42, gpu: 6.07, memory: 4.1, neuralEngine: 0.6)))
         #expect(parts.cpu == 18.4 && parts.gpu == 6.1 && parts.memory == 4.1)
         #expect(parts.neuralEngine == 0.6 && parts.other == 6)
-        #expect(MacFormat.parts(parts).map(\.name) == ["CPU", "GPU", "Memory", "Neural Engine", "Other"])
+        #expect(MacFormat.parts(parts).map(\.name) == ["CPU", "GPU", "Memory", "ANE", "Other"])
     }
 
     @Test func aPartThatIsNotMeasuredIsInOther() throws {
